@@ -128,7 +128,7 @@ local function ask(token, io, text)
     local body = io.encode { query = text }
     local status, answer = io.post(Hardcover.URL, { ["Content-Type"] = "application/json", Authorization = "Bearer " .. token }, body)
     if status == 401 or status == 403 then return nil, "token" end
-    if status ~= 200 then return nil, "network", tostring(status or "no answer") end
+    if status ~= 200 then return nil, "network", tostring(status or answer or "no answer") end -- a request that failed gives (nil, why)
     local ok, decoded = pcall(io.decode, answer)
     if not ok then return nil, "answer" end
     return Hardcover.books_from(decoded)

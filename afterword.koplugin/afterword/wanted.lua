@@ -1,6 +1,6 @@
 -- The books you mean to read, from a list kept somewhere else. No KOReader in here.
 --
---   Wanted.from_csv(text)  -> { source = "goodreads" | "storygraph" | "csv", books = { { title, author, series, series_index }, ... } } or nil, why
+--   Wanted.from_csv(text, expected) -> { source = "goodreads" | "storygraph", books = { { title, author, series, series_index }, ... } } or nil, why ("empty", "columns", "unknown" or "other")
 --   Wanted.match(wanted, library) -> owned, missing
 --       owned   { [path] = wanted book }  the books of the list that are in the library
 --       missing { wanted book, ... }      the rest, in the order of the list
@@ -81,22 +81,25 @@ end
 
 local DONE = { ["to-read"] = true, ["to read"] = true, ["want to read"] = true, ["want-to-read"] = true, ["tbr"] = true }
 
-function Wanted.from_csv(text)
+-- Only the exports of Goodreads and StoryGraph are read, each told by the column that holds its shelf. `expected` ("goodreads" or "storygraph"),
+-- when given, is the one the person chose: another one is refused with why = "other" and the one it is.
+function Wanted.from_csv(text, expected)
     local rows = Wanted.parse(text)
     if #rows < 2 then return nil, "empty" end
     local header = rows[1]
     local title_at = column(header, "title")
     local author_at = column(header, "author", "authors")
     if not title_at or not author_at then return nil, "columns" end
-    local source = "csv"
-    local status_at
+    local source, status_at
     if column(header, "exclusive shelf") then source, status_at = "goodreads", column(header, "exclusive shelf")
     elseif column(header, "read status") then source, status_at = "storygraph", column(header, "read status") end
+    if not source then return nil, "unknown" end
+    if expected and source ~= expected then return nil, "other", source end
     local books = {}
     for r = 2, #rows do
         local row = rows[r]
         local status = status_at and trim(row[status_at]):lower() or nil
-        if (not status_at or DONE[status]) and trim(row[title_at]) ~= "" then
+        if DONE[status] and trim(row[title_at]) ~= "" then
             local title, series, index = split_series(trim(row[title_at]))
             local author = trim((tostring(row[author_at] or ""):match("^([^,]+)") or ""))
             books[#books + 1] = { title = title, author = author, series = series, series_index = index }
@@ -153,7 +156,7 @@ function Wanted.cover_name(book)
 end
 
 -- What is kept in KOReader's settings (`settings` is G_reader_settings, or any object with readSetting / saveSetting / delSetting).
--- One list per source ("goodreads", "storygraph", "hardcover", "csv"): importing a source again replaces only its own list.
+-- One list per source ("goodreads", "storygraph" or "hardcover"): importing a source again replaces only its own list.
 local LISTS, BOOST, SHOW = "afterword_wanted", "afterword_wanted_boost", "afterword_wanted_show_unowned"
 
 local function all(settings)

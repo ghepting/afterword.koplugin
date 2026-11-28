@@ -275,7 +275,7 @@ local function build(entry, w, state)
         local half = math.floor((inner - s(12)) / 2)
         local function button(label)
             return FrameContainer:new { bordersize = Size.border.default, radius = s(8), padding = s(10), margin = 0, background = WHITE,
-                CenterContainer:new { dimen = Geom:new { w = half - s(20), h = s(26) }, text(label, 14, true) } }
+                CenterContainer:new { dimen = Geom:new { w = half - s(24), h = s(26) }, text(label, 14, true) } }
         end
         return left(HorizontalGroup:new { button(entry.first), HorizontalSpan:new { width = s(12) }, button(entry.second) })
     elseif k == "note" then
@@ -697,7 +697,7 @@ end
 -- Want to read: the lists you imported, and a screen to browse them
 
 local SOURCES = {
-    goodreads = { _("Goodreads"), "GR" }, storygraph = { _("StoryGraph"), "SG" }, hardcover = { _("Hardcover"), "HC" }, csv = { _("CSV file"), "CSV" },
+    goodreads = { _("Goodreads"), "GR" }, storygraph = { _("StoryGraph"), "SG" }, hardcover = { _("Hardcover"), "HC" }
 }
 local function source_name(key) return SOURCES[key] and SOURCES[key][1] or tostring(key) end
 local function source_mark(key) return SOURCES[key] and SOURCES[key][2] or tostring(key):upper():sub(1, 3) end
@@ -729,8 +729,9 @@ local function about_line(book)
     return #parts > 0 and table.concat(parts, " \u{00B7} ") or nil
 end
 
--- Reads a CSV the person chose, says what is in it and how much of it is here, and keeps it as that source's list once they agree.
-function Prefs.import_from(file, menu)
+-- Reads the export the person chose for `expected` ("goodreads" or "storygraph"), says what is in it and how much of it is here, and keeps it
+-- as that service's list once they agree. `on_saved` runs after that (the screen to go on to); without it the menu is rebuilt.
+function Prefs.import_from(file, menu, expected, on_saved)
     local handle = io.open(file, "rb")
     if not handle then
         UIManager:show(InfoMessage:new { text = _("That file could not be read.") })
@@ -738,13 +739,18 @@ function Prefs.import_from(file, menu)
     end
     local text = handle:read("*a")
     handle:close()
-    local list, why = Wanted.from_csv(text)
+    local list, why, found = Wanted.from_csv(text, expected)
     if not list then
-        UIManager:show(InfoMessage:new { text = why == "columns" and _("That file has no Title and Author columns, so it is not a list of books.") or _("That file has no books in it.") })
+        local name = source_name(expected)
+        local said
+        if why == "other" then said = T(_("That is a %1 export, not a %2 one. Choose the %2 file, or import this one from %1."), source_name(found), name)
+        elseif why == "empty" then said = _("That file has no books in it.")
+        else said = T(_("That is not a %1 export. Afterword reads the CSV that %1 gives you under its export."), name) end
+        UIManager:show(InfoMessage:new { text = said })
         return
     end
     if #list.books == 0 then
-        UIManager:show(InfoMessage:new { text = _("That file has no books on its want-to-read shelf.") })
+        UIManager:show(InfoMessage:new { text = T(_("That %1 export has no books on its to-read shelf."), source_name(list.source)) })
         return
     end
     local here = count_of((Wanted.match(list, library().books)))
@@ -754,19 +760,19 @@ function Prefs.import_from(file, menu)
         ok_text = _("Import"),
         ok_callback = function()
             Wanted.save(G_reader_settings, list, os.time())
-            if menu then menu:rebuild() end
+            if on_saved then on_saved() elseif menu then menu:rebuild() end
         end,
     })
 end
 
--- Asks for a CSV file on the device.
-function Prefs.import_file(menu)
+-- Asks for the CSV file of `expected` on the device.
+function Prefs.import_file(menu, expected, on_saved)
     local PathChooser = require("ui/widget/pathchooser")
     UIManager:show(PathChooser:new {
-        title = _("Choose a CSV file"), path = G_reader_settings:readSetting("home_dir") or "/",
+        title = T(_("Choose the %1 CSV"), source_name(expected)), path = G_reader_settings:readSetting("home_dir") or "/",
         select_directory = false, select_file = true, detailed_file_info = false,
         file_filter = function(name) return name:lower():match("%.csv$") ~= nil end,
-        onConfirm = function(file) Prefs.import_from(file, menu) end,
+        onConfirm = function(file) Prefs.import_from(file, menu, expected, on_saved) end,
     })
 end
 
@@ -808,6 +814,28 @@ local function browse_screen(initial)
                     at = at + width + s(TAB_GAP)
                 end
             end }
+        if current then
+            local live = current.source == "hardcover" -- a list kept by asking a service: Sync now and Disconnect, not a file's Import again and Remove
+            rows[#rows + 1] = { kind = "pair", first = live and _("Sync now") or _("Import again"), second = live and _("Disconnect") or _("Remove this list"), rule = false,
+                on_tap = function(x, w)
+                    if x < w / 2 then
+                        if live then Prefs.sync_hardcover(state.menu) else Prefs.import_file(state.menu, current.source) end
+                    elseif live then
+                        Prefs.disconnect_hardcover(state, true)
+                    else
+                        UIManager:show(ConfirmBox:new {
+                            text = T(_("Remove the %1 list?\n\n%2. Books that are on no other list stop being tagged and ranked higher. Nothing is deleted from your library or your account."),
+                                source_name(current.source), plural(#current.books, _("%1 book"), _("%1 books"))),
+                            ok_text = _("Remove list"),
+                            ok_callback = function()
+                                Wanted.forget(G_reader_settings, current.source)
+                                state.tab = "all"
+                                if #Wanted.lists(G_reader_settings) == 0 then Prefs.pop() else state.menu:rebuild() end
+                            end,
+                        })
+                    end
+                end }
+        end
         local books = current and current.books or merged.books
         local owned = Wanted.match({ books = books }, lib.books)
         local path_of = {}
@@ -833,26 +861,6 @@ local function browse_screen(initial)
             end
         end
         if current then
-            local live = current.source == "hardcover" -- a list kept by asking a service: Sync now and Disconnect, not a file's Import again and Remove
-            rows[#rows + 1] = { kind = "pair", first = live and _("Sync now") or _("Import again"), second = live and _("Disconnect") or _("Remove this list"), rule = false,
-                on_tap = function(x, w)
-                    if x < w / 2 then
-                        if live then Prefs.sync_hardcover(state.menu) else Prefs.import_file(state.menu) end
-                    elseif live then
-                        Prefs.disconnect_hardcover(state, true)
-                    else
-                        UIManager:show(ConfirmBox:new {
-                            text = T(_("Remove the %1 list?\n\n%2. Books that are on no other list stop being tagged and ranked higher. Nothing is deleted from your library or your account."),
-                                source_name(current.source), plural(#current.books, _("%1 book"), _("%1 books"))),
-                            ok_text = _("Remove list"),
-                            ok_callback = function()
-                                Wanted.forget(G_reader_settings, current.source)
-                                state.tab = "all"
-                                if #Wanted.lists(G_reader_settings) == 0 then Prefs.pop() else state.menu:rebuild() end
-                            end,
-                        })
-                    end
-                end }
             rows[#rows + 1] = { kind = "note", rule = false,
                 text = live and _("Disconnecting forgets this list and removes the token from Afterword's settings file.")
                     or T(_("Removing a list forgets it here only. Your %1 account is untouched."), source_name(current.source)) }
@@ -971,44 +979,58 @@ local function hardcover_screen()
     end }
 end
 
-local function connect_screen()
-    return { heading = _("Connect a service"), build = function(state)
-        return {
-            { kind = "lead", text = _("Connect a service"), sub = _("Services Afterword can read a want-to-read list from."), height = 66 },
-            { kind = "summary", text = _("Hardcover"), sub = _("Your want-to-read shelf, fetched when you ask"), count = "",
-              on_tap = function() Prefs.push(hardcover_screen()) end },
-            { kind = "spacer", rule = false, height = 20 },
-        }
+-- Goodreads and StoryGraph before there is a list: how to get the export, and the file to choose.
+local EXPORT_STEPS = {
+    goodreads = {
+        _("1. On goodreads.com, open My Books, then Import and export."),
+        _("2. Choose Export Library and download the CSV file."),
+        _("3. Copy it to this device, then choose it below."),
+    },
+    storygraph = {
+        _("1. On app.thestorygraph.com, open your profile, then Manage Account."),
+        _("2. Choose Export StoryGraph Library and download the CSV file."),
+        _("3. Copy it to this device, then choose it below."),
+    },
+}
+local function service_screen(source)
+    return { heading = source_name(source), build = function(state)
+        local rows = { { kind = "lead", text = source_name(source), sub = _("Not imported yet"), height = 66 } }
+        for _i, line in ipairs(EXPORT_STEPS[source]) do rows[#rows + 1] = { kind = "note", text = line, height = 36, rule = false } end
+        rows[#rows + 1] = { kind = "note", text = _("Only the to-read shelf is used. The rest of the file is ignored."), height = 36, rule = false }
+        rows[#rows + 1] = { kind = "button", text = T(_("Choose the %1 CSV\u{2026}"), source_name(source)),
+            on_tap = function()
+                Prefs.import_file(state.menu, source, function() Prefs.pop(); Prefs.push(browse_screen(source)) end) -- the list is the next screen
+            end }
+        rows[#rows + 1] = { kind = "spacer", rule = false, height = 20 }
+        return rows
     end }
 end
 
--- The lists you imported (tap one to browse it), how to import another, and the two switches.
+-- The three services Afterword reads a list from, each with where it stands, and the two switches.
 local function wanted_screen()
     return { heading = _("Want to read"), build = function(state)
         local lib = library()
-        local lists = Wanted.lists(G_reader_settings)
-        local rows = { { kind = "lead", text = _("Want to read"), sub = _("Books you mean to read, from lists kept elsewhere."), height = 66 } }
-        for _i, list in ipairs(lists) do
-            local here = count_of((Wanted.match({ books = list.books }, lib.books)))
-            local when = ago(list.imported)
-            local sub = plural(#list.books, _("%1 book"), _("%1 books")) .. (when and (" \u{00B7} " .. T(list.source == "hardcover" and _("synced %1") or _("imported %1"), when)) or "")
-                .. " \u{00B7} " .. T(_("%1 on this device"), here)
-            rows[#rows + 1] = { kind = "summary", text = source_name(list.source), sub = sub, count = source_mark(list.source),
-                on_tap = function() Prefs.push(browse_screen(list.source)) end }
-        end
-        if #lists == 0 then
-            rows[#rows + 1] = { kind = "message", height = 130, lines = { { _("No lists yet"), 18, true },
-                { _("Export your want-to-read shelf from Goodreads or StoryGraph"), 12, false, GREY },
-                { _("as a CSV file, put it on this device and import it here."), 12, false, GREY } } }
-        end
+        local rows = { { kind = "lead", text = _("Want to read"), sub = _("Books you mean to read, from Hardcover, Goodreads or StoryGraph."), height = 66 } }
+        local saved = {}
+        for _i, list in ipairs(Wanted.lists(G_reader_settings)) do saved[list.source] = list end
         local connected = Hardcover.read_token(Hardcover.path()) ~= nil
-        if connected and not hardcover_list() then
-            rows[#rows + 1] = { kind = "summary", text = _("Hardcover"), sub = _("Connected \u{00B7} not synced yet"), count = source_mark("hardcover"),
-                on_tap = function() Prefs.push(hardcover_screen()) end }
-        end
-        rows[#rows + 1] = { kind = "button", text = _("Import a list from a file\u{2026}"), on_tap = function() Prefs.import_file(state.menu) end }
-        if not connected then
-            rows[#rows + 1] = { kind = "button", text = _("Connect a service\u{2026}"), on_tap = function() Prefs.push(connect_screen()) end }
+        for _i, source in ipairs({ "hardcover", "goodreads", "storygraph" }) do
+            local list = saved[source]
+            local sub, action, on_tap
+            if list then
+                local here = count_of((Wanted.match({ books = list.books }, lib.books)))
+                local when = ago(list.imported)
+                sub = plural(#list.books, _("%1 book"), _("%1 books")) .. (when and (" \u{00B7} " .. T(source == "hardcover" and _("synced %1") or _("imported %1"), when)) or "")
+                    .. " \u{00B7} " .. T(_("%1 on this device"), here)
+                action, on_tap = _("Open"), function() Prefs.push(browse_screen(source)) end
+            elseif source == "hardcover" then
+                sub = connected and _("Connected \u{00B7} not synced yet") or _("Sync your shelf with an API key")
+                action, on_tap = connected and _("Open") or _("Connect"), function() Prefs.push(hardcover_screen()) end
+            else
+                sub = _("Import your to-read shelf from a CSV export")
+                action, on_tap = _("Import"), function() Prefs.push(service_screen(source)) end
+            end
+            rows[#rows + 1] = { kind = "summary", text = source_name(source), sub = sub, count = action, on_tap = on_tap }
         end
         local boost, show = Wanted.boost(G_reader_settings), Wanted.show_unowned(G_reader_settings)
         rows[#rows + 1] = { kind = "toggle", height = 72, text = _("Rank books on my lists higher"), sub = _("Books you have that are on a list come first in the picks"), on = boost,
@@ -1080,7 +1102,7 @@ local function overview_screen()
 end
 
 -- The screens by name, and the one on top: for a test driver to open one directly and look at it.
-Prefs.screens = { hidden = hidden_screen, rows = rows_screen, collections = collections_screen, overview = overview_screen, wanted = wanted_screen, browse = browse_screen, hardcover = hardcover_screen, connect = connect_screen }
+Prefs.screens = { hidden = hidden_screen, rows = rows_screen, collections = collections_screen, overview = overview_screen, wanted = wanted_screen, browse = browse_screen, hardcover = hardcover_screen, service = service_screen }
 function Prefs.top() return stack[#stack] end
 
 -- Opens the Preferences. `on_done` runs when the last screen is closed (the list behind it can show what changed).

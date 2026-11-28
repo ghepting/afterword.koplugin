@@ -69,7 +69,13 @@ end
 local function cover(path, title, w, h, file)
     if not path then -- a book of a want-to-read list that is not on the device: its cover when Hardcover's was fetched, else an empty frame
         local image
-        if file then pcall(function() image = ImageWidget:new { file = file, width = w, height = h, scale_factor = 0 } end) end
+        -- Hardcover's covers are about 1500x2200: decoded whole they overflow KOReader's image cache, so decode at the size shown.
+        if file then
+            pcall(function()
+                local bb = require("ui/renderimage"):renderImageFile(file, false, w, h)
+                if bb then image = ImageWidget:new { image = bb, width = w, height = h, scale_factor = 0 } end
+            end)
+        end
         if image then return FrameContainer:new { bordersize = Size.border.thin, padding = 0, margin = 0, image } end
         return FrameContainer:new {
             background = Blitbuffer.COLOR_WHITE, bordersize = Size.border.thin, padding = 0, margin = 0,
