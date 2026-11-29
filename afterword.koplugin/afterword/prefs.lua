@@ -1,5 +1,5 @@
 -- The Preferences screens: everything the person told Afterword not to suggest, in one place. An overview (a row per kind, however much is
--- in it) opens a screen per kind: books, snoozed books, authors and series (to select and bring back, or to add), the rows of the list
+-- in it) opens a screen per kind: books, snoozed books, authors and series (to select and bring back, or to add), the sections of the list
 -- (switches) and the collections (switches). They are KOReader's Menu again, as picklist.lua is, with rows of their own,
 -- the plugin's header (a back arrow below the first screen) and ShelfSpace's way of selecting: a checkbox on every row, a Select all line, and
 -- a bar that floats at the bottom with the count and what to do.
@@ -44,7 +44,7 @@ local Collections = require("afterword/collections")
 
 local Prefs = {}
 
--- The rows of the list a person can hide, in the order they are shown, with the name each is known by in suggest.lua.
+-- The sections of the list a person can switch off, in the order they are shown, with the name each is known by in suggest.lua.
 Prefs.ROWS = {
     { "next_in_series", _("Next in the series") }, { "picked_for_you", _("Picked for you") },
     { "something_different", _("Something different") }, { "started", _("Keep reading") },
@@ -658,9 +658,9 @@ local function collection_names()
 end
 
 local function rows_screen()
-    return { heading = _("Rows of the list"), build = function(state)
+    return { heading = _("Sections"), build = function(state)
         local ex = exclusions()
-        local rows = { { kind = "note", text = _("Switch off a row you never want in the list.") } }
+        local rows = { { kind = "note", text = _("Choose which sections appear in What to read next.") } }
         for _i, row in ipairs(Prefs.ROWS) do
             local hidden = ex:has("group", row[1])
             local entry = { kind = "toggle", text = row[2], on = not hidden,
@@ -1125,8 +1125,8 @@ local function overview_screen()
         end
         local hidden_names = {}
         for _i, row in ipairs(Prefs.ROWS) do if ex:has("group", row[1]) then hidden_names[#hidden_names + 1] = row[2] end end
-        rows[#rows + 1] = { kind = "summary", text = _("Rows of the list"), count = hidden_rows > 0 and T(_("%1 of %2 hidden"), hidden_rows, #Prefs.ROWS) or _("All shown"),
-            sub = #hidden_names > 0 and table.concat(hidden_names, ", ") or nil, on_tap = open(rows_screen()) }
+        rows[#rows + 1] = { kind = "summary", text = _("Sections"), count = hidden_rows > 0 and T(_("%1 of %2 shown"), #Prefs.ROWS - hidden_rows, #Prefs.ROWS) or _("All shown"),
+            sub = #hidden_names > 0 and T(_("Off: %1"), table.concat(hidden_names, ", ")) or nil, on_tap = open(rows_screen()) }
         local shown = Collections.names(G_reader_settings)
         rows[#rows + 1] = { kind = "summary", text = _("Collections"), count = #shown > 0 and T(_("%1 shown"), #shown) or _("None shown"),
             sub = #shown > 0 and table.concat(shown, ", ") or nil, on_tap = open(collections_screen()) }

@@ -29,7 +29,7 @@ local Afterword = WidgetContainer:extend {
 local SETTING = "afterword_enabled"
 local Exclusions = require("afterword/exclusions")
 
--- What the person told Afterword not to suggest (books, authors, series, whole rows, collections, snoozes), in KOReader's settings.
+-- What the person told Afterword not to suggest (books, authors, series, whole sections, snoozes), in KOReader's settings.
 local function exclusions() return Exclusions.new(G_reader_settings) end
 
 local SNOOZE_DAYS = 30
@@ -90,7 +90,7 @@ function Afterword:addToMainMenu(menu_items)
                     local n = exclusions():total()
                     return n > 0 and T(_("Preferences (%1 saved)\u{2026}"), n) or _("Preferences\u{2026}")
                 end,
-                help_text = _("What you told Afterword not to suggest: books, authors, series, rows of the list and collections. Also reached by tapping the mark in the list's header."),
+                help_text = _("What you told Afterword not to suggest: books, authors, series, sections of the list and collections. Also reached by tapping the mark in the list's header."),
                 keep_menu_open = true,
                 callback = function(touchmenu_instance)
                     self:showPreferences(function() if touchmenu_instance then touchmenu_instance:updateItems() end end)
