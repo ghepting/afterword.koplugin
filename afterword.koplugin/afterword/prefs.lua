@@ -105,16 +105,15 @@ local function checkbox(state)
     return FrameContainer:new { background = state == "off" and WHITE or Header.accent(), bordersize = Size.border.default, radius = s(5), padding = 0, margin = 0, inner }
 end
 
--- A switch: a dark track with a white knob at the right when on; an empty outlined track with a small grey knob at the left when off.
+-- A switch like the usual ones: a filled track and a white knob, at the right on a dark track when on, at the left on a light grey one when off.
+-- Dark against light, so it reads the same on a screen with no colour.
 local function switch(on)
-    local bw = Size.border.default
-    local w, h, k = s(54), s(30), s(18)
-    local inner = w - 2 * bw
-    local m = math.floor((h - 2 * bw - k) / 2) -- the same gap above, below and beside the knob
-    local knob = FrameContainer:new { background = on and WHITE or Blitbuffer.COLOR_GRAY_4, bordersize = 0, radius = math.floor(k / 2), padding = 0, margin = 0, box(k, k) }
-    local track = FrameContainer:new { background = on and Header.accent() or WHITE, bordersize = bw, radius = math.floor(h / 2),
-        padding = 0, margin = 0, bordercolor = on and Header.accent() or Blitbuffer.COLOR_GRAY_4,
-        HorizontalGroup:new { align = "center", HorizontalSpan:new { width = on and (inner - k - m) or m }, knob, HorizontalSpan:new { width = on and m or (inner - k - m) } } }
+    local w, h, k = s(56), s(28), s(20)
+    local m = math.floor((h - k) / 2) -- the same gap above, below and beside the knob
+    local knob = FrameContainer:new { background = WHITE, bordersize = 0, radius = math.floor(k / 2), padding = 0, margin = 0, box(k, k) }
+    local track = FrameContainer:new { background = on and Header.accent() or Blitbuffer.COLOR_GRAY, bordersize = 0, radius = math.floor(h / 2), padding = 0, margin = 0,
+        LeftContainer:new { dimen = Geom:new { w = w, h = h }, -- the track has a height of its own: the knob is centred in it
+            HorizontalGroup:new { align = "center", HorizontalSpan:new { width = on and (w - k - m) or m }, knob } } }
     return CenterContainer:new { dimen = Geom:new { w = w + s(4), h = h + s(4) }, track }
 end
 
