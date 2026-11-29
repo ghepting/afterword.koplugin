@@ -9,6 +9,7 @@ local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
 local Exclusions = require("afterword/exclusions")
 local Font = require("ui/font")
+local IconWidget = require("ui/widget/iconwidget")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
@@ -269,7 +270,10 @@ local function build(entry, w, state)
         local col = VerticalGroup:new { align = "left", text(entry.text, 16, true, BLACK, text_w) }
         if entry.sub then col[#col + 1] = text(entry.sub, 12, false, GREY, text_w) end
         parts[#parts + 1] = col
-        local side = VerticalGroup:new { align = "right", text(entry.marks or "", 12, true), text(entry.status or "", 11, false, GREY) }
+        local side = VerticalGroup:new { align = "right" }
+        if entry.listed then side[#side + 1] = IconWidget:new { icon = "bookmark", width = s(15), height = s(15), alpha = true } end -- on a want-to-read list
+        if entry.marks and entry.marks ~= "" then side[#side + 1] = text(entry.marks, 12, true) end -- a row with no mark (a book of a row of the picks) has its status on top
+        side[#side + 1] = text(entry.status or "", 11, false, GREY)
         return over(LeftContainer:new { dimen = Geom:new { w = w, h = h }, parts }, right_of(side, h))
     elseif k == "pair" then
         local half = math.floor((inner - s(12)) / 2)
@@ -289,7 +293,7 @@ end
 local PrefRow = InputContainer:extend {}
 
 function PrefRow:init()
-    self.ges_events = { TapSelect = { GestureRange:new { ges = "tap", range = self.dimen } } }
+    self.ges_events = { TapSelect = { GestureRange:new { ges = "tap", range = self.dimen } }, HoldSelect = { GestureRange:new { ges = "hold", range = self.dimen } } }
     local w, h = self.dimen.w, self.dimen.h
     local group = VerticalGroup:new { align = "left" }
     group[#group + 1] = LeftContainer:new { dimen = Geom:new { w = w, h = h - Size.line.thin }, build(self.entry, w, self.menu.state) }
@@ -302,6 +306,11 @@ end
 
 function PrefRow:onTapSelect(arg, ges)
     if self.entry.on_tap then self.entry.on_tap(ges.pos.x - self.dimen.x, self.dimen.w) end
+    return true
+end
+function PrefRow:onHoldSelect()
+    if self.entry.on_hold then self.entry.on_hold()
+    elseif self.entry.kind == "listing" and self.entry.on_tap then self.entry.on_tap() end -- a book's hold does what its tap does
     return true
 end
 function PrefRow:onFocus() return true end
@@ -326,15 +335,26 @@ end
 function PrefMenu:layoutRows(avail)
     self.dims = { width = self.inner_dimen.w }
     self.page_items = {}
-    local items, used = {}, 0
+    local sticky -- a row that heads every page (the count under the title of a long list)
     for i, item in ipairs(self.item_table) do
         item.px = row_height(item) -- in pixels; item.height stays in the units the screens gave, so a second layout does not scale it again
-        if used + item.px > avail and #items > 0 then
-            table.insert(self.page_items, items)
-            items, used = {}, 0
+        if item.sticky and not sticky then sticky = i end
+    end
+    local items, used, floor = {}, 0, 0
+    local function begin()
+        items, used, floor = {}, 0, 0
+        if sticky then items[1], used, floor = sticky, self.item_table[sticky].px, 1 end
+    end
+    begin()
+    for i, item in ipairs(self.item_table) do
+        if i ~= sticky then
+            if used + item.px > avail and #items > floor then
+                table.insert(self.page_items, items)
+                begin()
+            end
+            table.insert(items, i)
+            used = used + item.px
         end
-        table.insert(items, i)
-        used = used + item.px
     end
     table.insert(self.page_items, items)
 end
@@ -423,14 +443,14 @@ end
 local stack = {}
 
 -- spec: { heading, build(state, menu) -> entries, bar(state, menu) -> { label, buttons } | nil }
-function Prefs.push(spec, on_done)
+function Prefs.push(spec, on_done, back_to_picks)
     local state = { selected = {}, count = 0 }
     local parent = stack[#stack]
     local menu = PrefMenu:new {
         heading = spec.heading, title = spec.heading, spec = spec, state = state, item_table = spec.build(state, nil),
         is_borderless = true, is_popout = false, covers_fullscreen = true, is_enable_shortcut = false,
         items_max_lines = 2, -- rows of different heights: Menu asks setupItemHeights for the pages
-        on_back = parent and function() Prefs.pop() end or nil,
+        on_back = parent and function() Prefs.pop() end or (back_to_picks and function() Prefs.close_all() end) or nil, -- a screen opened from the picks goes back to them
         close_callback = function() Prefs.close_all() end,
     }
     menu.on_done = on_done
@@ -446,6 +466,13 @@ function Prefs.pop()
     if menu then UIManager:close(menu) end
     local parent = stack[#stack]
     if parent then parent:rebuild() end
+end
+
+-- A screen of its own, opened from outside Preferences (the "All ›" of a row of the picks); `open_book(path, book)` asks whether to open a book of it.
+function Prefs.open(spec, on_done, open_book)
+    if stack[1] then return end
+    Prefs.open_book = open_book
+    Prefs.push(spec, on_done, true)
 end
 
 function Prefs.close_all(skip_done)
@@ -776,6 +803,35 @@ function Prefs.import_file(menu, expected, on_saved)
     })
 end
 
+-- Every book of one row of the picks, in pages. spec: { title, order, load() -> books, on_book(book, again) (its sheet) }.
+local function books_screen(spec)
+    return { heading = spec.title, build = function(state)
+        local books = spec.load()
+        local sub = plural(#books, _("%1 book"), _("%1 books")) .. (spec.order and (" \u{00B7} " .. spec.order) or "")
+        local rows = { { kind = "note", text = sub, sticky = true } }
+        if #books == 0 then
+            rows[#rows + 1] = { kind = "message", lines = { { _("Nothing here"), 18, true } } }
+            return rows
+        end
+        for _i, book in ipairs(books) do
+            local about = {}
+            local author = tostring(book.authors or ""):match("[^\n]+")
+            if author and author ~= "" then about[#about + 1] = author end
+            local series = Suggest.series_text(book)
+            if series then about[#about + 1] = series end
+            local percent = tonumber(book.percent)
+            rows[#rows + 1] = { kind = "listing", text = book.title or "?", sub = #about > 0 and table.concat(about, " \u{00B7} ") or nil, cover = book.path,
+                listed = book.listed,
+                status = (percent and percent > 0 and string.format("%d%%", percent)) or book.note_line
+                    or (book.added and ago(book.added) and T(_("Added %1"), ago(book.added))) or nil,
+                on_tap = function() spec.on_book(book, function() state.menu:rebuild() end) end }
+                -- a hold does the same as a tap: one sheet with everything
+        end
+        rows[#rows + 1] = { kind = "spacer", rule = false, height = 20 }
+        return rows
+    end }
+end
+
 -- Browse the lists: a tab for All (merged, books you have first) and one for each list, with that list's own actions under it.
 local function browse_screen(initial)
     return { heading = _("Want to read"), build = function(state)
@@ -856,7 +912,7 @@ local function browse_screen(initial)
                 rows[#rows + 1] = { kind = "listing", text = book.title, sub = about_line(book), cover = path, cover_file = (not path) and cover_file_of(book) or nil, marks = table.concat(marks, " "),
                     status = path and _("On this device") or _("not on device"),
                     on_tap = path and function()
-                        if Prefs.open_book then Prefs.close_all(true); Prefs.open_book(path) end
+                        if Prefs.open_book then Prefs.open_book(path, { title = book.title, authors = book.author }) end
                     end or nil }
             end
         end
@@ -953,7 +1009,7 @@ end
 local function hardcover_screen()
     return { heading = _("Hardcover"), build = function(state)
         local token = Hardcover.read_token(Hardcover.path())
-        local rows = { { kind = "lead", text = _("Hardcover"), sub = token and _("Connected") or _("Not connected yet"), height = 66 } }
+        local rows = { { kind = "note", text = token and _("Connected") or _("Not connected yet") } }
         if not token then
             for _i, line in ipairs({
                 _("Hardcover can share your want-to-read shelf with Afterword."),
@@ -994,7 +1050,7 @@ local EXPORT_STEPS = {
 }
 local function service_screen(source)
     return { heading = source_name(source), build = function(state)
-        local rows = { { kind = "lead", text = source_name(source), sub = _("Not imported yet"), height = 66 } }
+        local rows = { { kind = "note", text = _("Not imported yet") } }
         for _i, line in ipairs(EXPORT_STEPS[source]) do rows[#rows + 1] = { kind = "note", text = line, height = 36, rule = false } end
         rows[#rows + 1] = { kind = "note", text = _("Only the to-read shelf is used. The rest of the file is ignored."), height = 36, rule = false }
         rows[#rows + 1] = { kind = "button", text = T(_("Choose the %1 CSV\u{2026}"), source_name(source)),
@@ -1010,7 +1066,7 @@ end
 local function wanted_screen()
     return { heading = _("Want to read"), build = function(state)
         local lib = library()
-        local rows = { { kind = "lead", text = _("Want to read"), sub = _("Books you mean to read, from Hardcover, Goodreads or StoryGraph."), height = 66 } }
+        local rows = { { kind = "note", text = _("Books you mean to read, from Hardcover, Goodreads or StoryGraph.") } }
         local saved = {}
         for _i, list in ipairs(Wanted.lists(G_reader_settings)) do saved[list.source] = list end
         local connected = Hardcover.read_token(Hardcover.path()) ~= nil
@@ -1102,7 +1158,7 @@ local function overview_screen()
 end
 
 -- The screens by name, and the one on top: for a test driver to open one directly and look at it.
-Prefs.screens = { hidden = hidden_screen, rows = rows_screen, collections = collections_screen, overview = overview_screen, wanted = wanted_screen, browse = browse_screen, hardcover = hardcover_screen, service = service_screen }
+Prefs.screens = { hidden = hidden_screen, rows = rows_screen, collections = collections_screen, overview = overview_screen, wanted = wanted_screen, browse = browse_screen, hardcover = hardcover_screen, service = service_screen, books = books_screen }
 function Prefs.top() return stack[#stack] end
 
 -- Opens the Preferences. `on_done` runs when the last screen is closed (the list behind it can show what changed).

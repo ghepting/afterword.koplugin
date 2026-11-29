@@ -21,6 +21,7 @@
 --   ctx.boost        false to not rank them higher (default: they are picked for you first, and come first in Recently added)
 --   ctx.unowned      { { title, author, series, series_index, cover_file }, ... } the books of that list you do not have (cover_file: a picture of the cover, when there is one); a "Want to read" row of up to three (nil: no row)
 --   ctx.per_group    how many in each group (default 4, a shelf of covers)
+--   ctx.expand       the name of one group to fill without a limit, or "*" for all of them (for the "All" screens and their counts)
 --
 -- groups(ctx) -> { { id, name, books = { { path, title, note }, ... } }, ... } with a group left out when it has no books. A book
 -- appears once, in the first group that wants it. A book you have finished is never offered.
@@ -172,6 +173,8 @@ function Suggest.groups(ctx)
     end
     local base = ctx.current or ctx.follow -- the book the series and the author follow on from
     local out = {}
+    -- `ctx.expand` names one group to fill without a limit, for its "All" screen; the others keep theirs, so a book is still shown once.
+    local function room(name) return (ctx.expand == name or ctx.expand == "*") and math.huge or per end
 
     local function offer(id, name, books)
         if (ctx.hidden_groups or {})[name] then
@@ -182,7 +185,7 @@ function Suggest.groups(ctx)
     -- `resume`: a book you already started, which is not "out of order" whatever its place in a series.
     -- `extra`: more to say about the book (why it was picked, how far through it you are), merged into what it carries.
     local function take(group, path, note, resume, extra)
-        if #group >= per or taken[path] or status_of(path) == "complete" then return end
+        if #group >= (group.cap or per) or taken[path] or status_of(path) == "complete" then return end
         if not resume and not eligible(path) then return end
         taken[path] = true
         local record = by_path[path]
@@ -196,7 +199,7 @@ function Suggest.groups(ctx)
             series = record and record.series, series_index = record and record.series_index, authors = record and record.authors,
             tags = tags, language = record and record.language, description = record and record.description,
         }
-        if not resume or (extra and extra.percent) then -- not the On hold row: those were put down long ago
+        if group.cap ~= math.huge and (not resume or (extra and extra.percent)) then -- not the On hold row: those were put down long ago; nor a whole list, which has no badges (and is long)
             local gaps = Series.missing(ctx.library or {}, path)
             if #gaps > 0 then book.missing = gaps end
         end
@@ -216,7 +219,7 @@ function Suggest.groups(ctx)
 
     -- Pick up where you left off: books you started, most recently opened first, then any other started book that is not in the
     -- history. Claimed before the lists below so a half-read book is shown once, under its progress, not as a fresh suggestion.
-    local started = {}
+    local started = { cap = room("started") }
     local listed = {}
     for _i, path in ipairs(ctx.history or {}) do listed[#listed + 1] = path end
     local seen = {}
@@ -236,7 +239,7 @@ function Suggest.groups(ctx)
     -- is the group above, and three more books of it under "more by" is the same suggestion again.
     local me = by_path[base]
     local mine = me and authors_of(me) or {}
-    local author = {}
+    local author = { cap = room("more_by_author") }
     if next(mine) and not without.more_by_author then
         local others = {}
         for _i, r in ipairs(ctx.library or {}) do
@@ -266,7 +269,7 @@ function Suggest.groups(ctx)
     end
 
     -- 3. Your collection: its first books, in its own order, that you have not finished.
-    local collection = {}
+    local collection = { cap = room("collection") }
     if ctx.collection and ctx.collection.paths then
         for _i, path in ipairs(ctx.collection.paths) do take(collection, path) end
     end
@@ -372,7 +375,7 @@ function Suggest.groups(ctx)
     offer("different", "something_different", different)
 
     -- 6. Recently added: the newest books you have not started.
-    local recent = {}
+    local recent = { cap = room("recently_added") }
     local candidates = {}
     for _i, r in ipairs(ctx.library or {}) do
         if not taken[r.path] and status_of(r.path) == "new" then candidates[#candidates + 1] = r end
@@ -386,7 +389,7 @@ function Suggest.groups(ctx)
         if when[a.path] ~= when[b.path] then return when[a.path] > when[b.path] end
         return tostring(a.path) < tostring(b.path)
     end)
-    for _i, r in ipairs(candidates) do take(recent, r.path) end
+    for _i, r in ipairs(candidates) do take(recent, r.path, nil, false, { added = when[r.path] }) end
     offer("recent", "recently_added", recent)
     -- Nothing new to offer: the books you put on hold, the one that has waited longest first.
     if #recent == 0 then
@@ -403,7 +406,7 @@ function Suggest.groups(ctx)
             if waited[a.path] ~= waited[b.path] then return waited[a.path] < waited[b.path] end
             return tostring(a.path) < tostring(b.path)
         end)
-        local on_hold = {}
+        local on_hold = { cap = room("on_hold") }
         for _i, r in ipairs(held) do take(on_hold, r.path, nil, true, { note_line = Suggest.put_down_text(when[r.path], ctx.now) }) end
         offer("on_hold", "on_hold", on_hold)
     end

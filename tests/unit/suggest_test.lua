@@ -520,3 +520,12 @@ T.test("the Want to read row is made only when asked for, holds at most per_grou
     local many = { { title = "A" }, { title = "B" }, { title = "C" }, { title = "D" }, { title = "E" } }
     T.eq(#find(wgroups({ unowned = many }), "wanted").books, 3) -- three across, however many the lists hold
 end)
+
+T.test("expanding one group fills it past the limit and leaves the others as they are", function()
+    local few = find(Suggest.groups(ctx { per_group = 2 }), "recent")
+    T.eq(#few.books, 2)
+    local all = Suggest.groups(ctx { per_group = 2, expand = "recently_added" })
+    local recent = find(all, "recent")
+    T.eq(#recent.books > 2, true)
+    T.eq(#find(all, "author").books <= 2, true)
+end)

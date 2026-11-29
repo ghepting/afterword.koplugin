@@ -19,7 +19,7 @@ When you reach the end of a book, Afterword shows one screen over the last page:
   <img src="assets/pick-next.png" width="400" alt="The list of what to read next in portrait: two picks side by side with a cover each and a line on why, then Keep reading, your collection and Recently added as columns of small-cover rows">
 </p>
 
-It is one screen, in portrait or landscape; the picks' covers take whatever height the lists leave:
+It is one screen, in portrait or landscape, laid out to fill the page: the picks keep their size, and each row of lists shows as many books as there is room for (one at least, more when the screen is tall). A last row of lists with fewer than three columns is spread across the width instead of leaving a blank.
 
 <p align="center">
   <img src="assets/pick-next-landscape.png" width="640" alt="The same list on a Kobo held sideways">
@@ -37,7 +37,13 @@ It is one screen, in portrait or landscape; the picks' covers take whatever heig
   2. **Keep reading:** books you started and did not finish, with how far through each you are. It includes any half-read book in your library, not only recent ones.
   3. **More by** the author, **From** a collection you choose (see below), and **Recently added** are lists too.
 
-  The lists are columns of small-cover rows, three across, each with its title, author and a quiet grey line: which book of its series it is ("Book 3"), and how far through it you are. A book with no cover in KOReader's cache gets a plain grey card with its title. **Tap a cover or a Start reading button to open the book.** **Press and hold a book for a sheet of choices:** don't suggest it, "not now" (it comes back in 30 days), or "fewer like this" (its author, its series, or the row it sits in). The list is rebuilt at once, and a bar offers Undo for a few seconds.
+  The lists are columns of small-cover rows, three across, each with its title, author and a quiet grey line: which book of its series it is ("Book 3"), and how far through it you are. A small bookmark marks a book that is on one of your want-to-read lists. A book with no cover in KOReader's cache gets a plain grey card with its title.
+
+  **A badge on a row's heading** (such as "187 ›") gives how many books it has in all, and tapping the heading opens every one of them in pages, with the count and order under the title (newest first, most recent first, and so on) kept at the top of each page, and when it was added on Recently added. A row that already shows all its books has no badge. **Tap a Start reading button to open the book at once; tap anything else on a book for its sheet** (see Hiding things), whose own **Start reading** button opens it.
+
+  <p align="center">
+    <img src="assets/view-all.png" width="400" alt="Recently added in full: the count and order under the title, then each book with its cover, author, a bookmark where it is on a list, and when it was added, in pages">
+  </p>
 
   Picked for you is one unread book that fits your taste, with the books you liked behind it; Something different is for when you want the opposite of the book you are on (or, from the file browser, the one you read last): one unread book that shares none of its tags and none you have rated down, and fits the tags you do like.
 
@@ -57,10 +63,11 @@ The screenshots are from the KOReader desktop emulator, with reading numbers mad
 
 ## Hiding things
 
-Not everything in your library is something you want suggested. **Press and hold a book** for a sheet: don't suggest it, "not now" (it comes back in 30 days), or "fewer like this" (its author, its series, or the row it sits in). The list rebuilds at once, and a bar offers Undo.
+Not everything in your library is something you want suggested. **Tap a book** (or press and hold it) for its sheet, so a stray touch never leaves Afterword: the book's cover, title, author and series, its genre tags and the start of its description when the library has them, a **Start reading** button, **Snooze** (it comes back in 30 days) and **Stop suggesting**, which asks what you mean: this book, its author or its series. A row is switched off in Preferences, not here. The list rebuilds at once, and a bar offers Undo.
 
 <p align="center">
-  <img src="assets/hide-sheet.png" width="400" alt="The list with a sheet rising over it: the book, then Don't suggest this book, Not now and Fewer like this">
+  <img src="assets/hide-sheet.png" width="400" alt="The list with a sheet rising over it: the book with its series and genre tags and a Start reading button, then Snooze and Stop suggesting">
+  <img src="assets/stop-suggesting.png" width="400" alt="The second sheet, Stop suggesting: This book, Author and Series">
   <img src="assets/hide-undo.png" width="400" alt="The list after hiding a book, with a bar along the bottom reading Hidden, with an Undo button">
 </p>
 
@@ -75,13 +82,13 @@ Everything you have hidden is in **Preferences**, from Tools › Afterword or by
 
 Afterword can favour the books on your want-to-read shelf. **Preferences › Want to read** lists the three services it reads from, Hardcover, Goodreads and StoryGraph, and nothing else. Goodreads and StoryGraph are imported from the CSV each lets you export (Goodreads: My Books › Import and export › Export Library; StoryGraph: Manage Account › Export StoryGraph Library): tap the service for the steps, then choose the file. A file that is not that service's export is refused, and so is the other service's. Only the to-read shelf is kept. Each service keeps its own list, and importing one again replaces only that one. It asks first, saying how many of the books are in your library. Books are matched to your library by title and the author's surname, ignoring a leading "The", a subtitle and the series Goodreads puts in brackets. Nothing is sent anywhere: Afterword only reads the file.
 
-- **Books you have** are tagged **TBR**, and the pick for you is one of them (with the line "On your want-to-read list"). They also come first in Recently added. Switch off **Rank books on my lists higher** to keep the tag and nothing else.
+- **Books you have** are marked with a small bookmark, and the pick for you is one of them (with the line "On your want-to-read list"). They also come first in Recently added. Switch off **Rank books on my lists higher** to keep the mark and nothing else.
 - **Books you don't have** appear only if you switch on **Show books I don't own**: a **Want to read** row of up to three books side by side, each with an empty frame where a cover would be. There is nothing to open, so tapping one offers a sheet that says so, and a way to switch the row off again.
 - **Hardcover.** **Connect** on the Hardcover card opens its screen; nothing about Hardcover shows in the picks until you have connected it. On hardcover.app/account/api choose **New API Key** and, under Permissions, select **`read:library`** (your want-to-read entries, public or private), **`read:catalog`** and **`read:me:content`** (just your public profile: leave out the email and roles scopes listed with `read:me`); nothing else is needed to sync. Create the key, copy it (Hardcover shows it once) and paste it into the field there: the dialog hides it as it is entered (with a Show password box), and Afterword tries it at once. A token Hardcover refuses is not kept. Then **Sync now** fetches your want-to-read shelf, when you ask and never in the background, and keeps it as its own list beside the others, with its own tab and, for books you do not have, the cover from Hardcover (fetched then, from hardcover.app only, and kept on the device; a book with none keeps the empty frame). The token is kept on the device, never shown, and sent only to Hardcover; **Change token…** replaces it, and **Disconnect** forgets the list and deletes the token. If a sync fails, the last good list stays.
 - **Browsing a list.** Tap a service that has a list to browse it, with a tab for **All** (every list merged, books you have first) and one for each list. A book you have opens when you tap it. A list's tab has **Import again** and **Remove this list**, which asks first and forgets the list here only.
 
 <p align="center">
-  <img src="assets/want-to-read-picks.png" width="400" alt="The list with a book picked from the want-to-read list, a small TBR pill on a book in Recently added, and a Want to read row of three books side by side with empty frames in place of covers">
+  <img src="assets/want-to-read-picks.png" width="400" alt="The list with a book picked from the want-to-read list, a small bookmark on books in Recently added, and a Want to read row of three books side by side with empty frames in place of covers">
   <img src="assets/want-to-read-services.png" width="400" alt="Want to read: the three services Afterword reads from, Hardcover to connect, Goodreads with a list to open and StoryGraph to import, above the two switches">
   <img src="assets/want-to-read.png" width="400" alt="Browsing the want-to-read lists: tabs for All, Goodreads and StoryGraph, Import again and Remove this list at the top, then each book with its cover or an empty frame, a GR or SG mark, and whether it is on the device">
   <img src="assets/want-to-read-hardcover.png" width="400" alt="The Hardcover screen before it is connected: three steps for making a key with the right permissions, then a field reading Paste your token">
