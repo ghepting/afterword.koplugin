@@ -40,7 +40,7 @@ local Screen = Device.screen
 local H = PickMenu.helpers
 local s, face = H.s, H.face
 local WHITE, BLACK, GREY = Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_BLACK, H.GREY
-local COLLECTION = "afterword_collection"
+local Collections = require("afterword/collections")
 
 local Prefs = {}
 
@@ -48,7 +48,7 @@ local Prefs = {}
 Prefs.ROWS = {
     { "next_in_series", _("Next in the series") }, { "picked_for_you", _("Picked for you") },
     { "something_different", _("Something different") }, { "started", _("Keep reading") },
-    { "more_by_author", _("More by this author") }, { "collection", _("From your collection") },
+    { "more_by_author", _("More by this author") }, { "collection", _("From your collections") },
     { "recently_added", _("Recently added") }, { "on_hold", _("On hold") }, { "want_to_read", _("Want to read") },
 }
 
@@ -648,33 +648,10 @@ function Prefs.ask_filter(state, done)
 end
 
 local function collection_names()
-    local names, seen = {}, {}
-    pcall(function() for name in pairs(require("readcollection").coll or {}) do seen[name] = true end end)
-    for name in pairs(exclusions():get("collection")) do seen[name] = true end
-    for name in pairs(seen) do names[#names + 1] = name end
+    local names = {}
+    pcall(function() for name in pairs(require("readcollection").coll or {}) do names[#names + 1] = name end end)
     table.sort(names, function(a, b) return a:lower() < b:lower() end)
     return names
-end
-
--- Which collection the "From a collection" row is made of: a short list of the collections that are not skipped, and None.
-local function choose_collection(state)
-    local ex = exclusions()
-    local chosen = G_reader_settings:readSetting(COLLECTION)
-    local dialog
-    local function choose(name)
-        if name then G_reader_settings:saveSetting(COLLECTION, name) else G_reader_settings:delSetting(COLLECTION) end
-        if name then ex:remove("group", "collection") end -- choosing one turns the row on
-        UIManager:close(dialog)
-        state.menu:rebuild()
-    end
-    local buttons = { { { text = chosen and _("None") or _("None") .. "  \u{2713}", callback = function() choose(nil) end } } }
-    for _i, name in ipairs(collection_names()) do
-        if not ex:has("collection", name) then
-            buttons[#buttons + 1] = { { text = name .. (name == chosen and "  \u{2713}" or ""), callback = function() choose(name) end } }
-        end
-    end
-    dialog = require("ui/widget/buttondialog"):new { title = _("Make the row from which collection?"), buttons = buttons }
-    UIManager:show(dialog)
 end
 
 local function rows_screen()
@@ -688,16 +665,6 @@ local function rows_screen()
                     if hidden then ex:remove("group", row[1]) else ex:add("group", row[1]) end
                     state.menu:rebuild()
                 end }
-            if row[1] == "collection" then
-                -- the switch turns the row on or off; the rest of the row says which collection it is, and chooses another
-                local chosen = G_reader_settings:readSetting(COLLECTION)
-                entry.text = _("From a collection")
-                entry.sub = chosen and T(_("%1 \u{00B7} tap to change"), chosen) or _("Tap to choose a collection")
-                local toggle = entry.on_tap
-                entry.on_tap = function(x, w)
-                    if x and w and x > w - s(110) then toggle() else choose_collection(state) end
-                end
-            end
             rows[#rows + 1] = entry
         end
         rows[#rows + 1] = { kind = "spacer", rule = false, height = 20 }
@@ -708,26 +675,22 @@ end
 
 local function collections_screen()
     return { heading = _("Collections"), build = function(state)
-        local ex = exclusions()
+        local chosen = Collections.chosen(G_reader_settings)
         local rows = {}
         local names = collection_names()
         if #names == 0 then
             rows[#rows + 1] = { kind = "message", lines = { { _("You have no collections yet."), 15, true }, { _("Make one from KOReader's file browser."), 13, false, GREY } } }
         else
-            rows[#rows + 1] = { kind = "note", text = _("Switch off a collection to never suggest its books.") }
+            rows[#rows + 1] = { kind = "note", text = _("The first books of the collections you switch on are in From your collections.") }
         end
         for _i, name in ipairs(names) do
             local count = 0
             pcall(function() for _j in ipairs(require("readcollection"):getOrderedCollection(name) or {}) do count = count + 1 end end)
-            local on = not ex:has("collection", name)
+            local on = chosen[name] == true
             rows[#rows + 1] = { kind = "toggle", text = name, sub = plural(count, _("%1 book"), _("%1 books")), on = on,
                 on_tap = function()
-                    if on then
-                        ex:add("collection", name)
-                        if G_reader_settings:readSetting(COLLECTION) == name then G_reader_settings:delSetting(COLLECTION) end -- a skipped collection has no row of its own
-                    else
-                        ex:remove("collection", name)
-                    end
+                    Collections.set(G_reader_settings, name, not on)
+                    if not on then exclusions():remove("group", "collection") end -- choosing a collection turns the row on
                     state.menu:rebuild()
                 end }
         end
@@ -1161,9 +1124,9 @@ local function overview_screen()
         for _i, row in ipairs(Prefs.ROWS) do if ex:has("group", row[1]) then hidden_names[#hidden_names + 1] = row[2] end end
         rows[#rows + 1] = { kind = "summary", text = _("Rows of the list"), count = hidden_rows > 0 and T(_("%1 of %2 hidden"), hidden_rows, #Prefs.ROWS) or _("All shown"),
             sub = #hidden_names > 0 and table.concat(hidden_names, ", ") or nil, on_tap = open(rows_screen()) }
-        local skipped = ex:count("collection")
-        rows[#rows + 1] = { kind = "summary", text = _("Collections"), count = skipped > 0 and T(_("%1 skipped"), skipped) or "",
-            sub = skipped > 0 and names("collection") or nil, on_tap = open(collections_screen()) }
+        local shown = Collections.names(G_reader_settings)
+        rows[#rows + 1] = { kind = "summary", text = _("Collections"), count = #shown > 0 and T(_("%1 shown"), #shown) or _("None shown"),
+            sub = #shown > 0 and table.concat(shown, ", ") or nil, on_tap = open(collections_screen()) }
         local lists = Wanted.lists(G_reader_settings)
         rows[#rows + 1] = { kind = "plain", text = _("Want to read"), value = #lists > 0 and plural(#lists, _("%1 list"), _("%1 lists")) or _("None"), on_tap = open(wanted_screen()) }
         if total > 0 then rows[#rows + 1] = { kind = "hint", text = _("Tap a book in the list to snooze it or stop suggesting it") } end

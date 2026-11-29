@@ -16,7 +16,7 @@
 --   ctx.put_down_of  function(path) -> when the book was put on hold, as a time (optional; it orders and labels the On hold row)
 --   ctx.now          the time now (default os.time()); the On hold labels are measured from it
 --   ctx.history      { path, ... } books you have opened, most recent first (started books outside it are found in the library)
---   ctx.collection   { name, paths } a collection chosen in settings, in its own order; or nil
+--   ctx.collections  { { name, paths }, ... } the collections chosen in settings, each in its own order; or nil
 --   ctx.wanted       { [path] = entry } the books of your want-to-read list that are in the library (wanted.lua); they are tagged (`listed`)
 --   ctx.boost        false to not rank them higher (default: they are picked for you first, and come first in Recently added)
 --   ctx.unowned      { { title, author, series, series_index, cover_file }, ... } the books of that list you do not have (cover_file: a picture of the cover, when there is one); a "Want to read" row of up to three (nil: no row)
@@ -132,8 +132,9 @@ function Suggest.explain(group_name, book, group)
         return nil, T(_("The next book in %1."), book.series)
     elseif group_name == "started" and (book.percent or 0) > 0 then
         return nil, T(_("You are %1 through it."), book.percent .. "%")
-    elseif group_name == "collection" and group.collection_name then
-        return nil, T(_("From your collection %1."), group.collection_name)
+    elseif group_name == "collection" and group.collection_names then
+        if #group.collection_names == 1 then return nil, T(_("From your collection %1."), group.collection_names[1]) end
+        return nil, _("From your collections.")
     elseif group_name == "on_hold" then
         return nil, _("You put this one on hold.")
     elseif group_name == "recently_added" then
@@ -268,13 +269,21 @@ function Suggest.groups(ctx)
         out[#out].author_name = tostring(me and me.authors or ""):match("[^\n]+")
     end
 
-    -- 3. Your collection: its first books, in its own order, that you have not finished.
+    -- 3. Your collections: the first book of each, then the second of each, and so on, in their own orders, that you have not finished.
     local collection = { cap = room("collection") }
-    if ctx.collection and ctx.collection.paths then
-        for _i, path in ipairs(ctx.collection.paths) do take(collection, path) end
+    local longest = 0
+    for _i, c in ipairs(ctx.collections or {}) do longest = math.max(longest, #(c.paths or {})) end
+    for k = 1, longest do
+        for _i, c in ipairs(ctx.collections) do
+            if c.paths[k] then take(collection, c.paths[k]) end
+        end
     end
     offer("collection", "collection", collection)
-    if out[#out] and out[#out].id == "collection" then out[#out].collection_name = ctx.collection.name end
+    if out[#out] and out[#out].id == "collection" then
+        local names = {}
+        for _i, c in ipairs(ctx.collections) do names[#names + 1] = c.name end
+        out[#out].collection_names = names
+    end
 
     -- 4. Picked for you: one unread book whose tags match the books you have rated highly or finished.
     local foryou = {}

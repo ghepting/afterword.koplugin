@@ -40,15 +40,6 @@ T.test("a snooze hides a book until its time, then drops out of the settings", f
     T.eq(ex:count("snooze"), 0)
 end)
 
-T.test("a skipped collection hides every book in it", function()
-    local ex = Exclusions.new(fake())
-    ex:add("collection", "Cookbooks")
-    ex:add("book", "/x")
-    local set = ex:hidden_paths(0, function(name) return name == "Cookbooks" and { "/c1", "/c2" } or {} end)
-    T.eq(set["/c1"] and set["/c2"] and set["/x"], true)
-    T.eq(set["/other"], nil)
-end)
-
 T.test("clear forgets every kind", function()
     local ex = Exclusions.new(fake())
     ex:add("book", "/a"); ex:add("series", "S"); ex:add("group", "recently_added"); ex:snooze("/b", 0, 1)
