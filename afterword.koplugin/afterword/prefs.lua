@@ -105,12 +105,16 @@ local function checkbox(state)
     return FrameContainer:new { background = state == "off" and WHITE or Header.accent(), bordersize = Size.border.default, radius = s(5), padding = 0, margin = 0, inner }
 end
 
+-- A switch: a dark track with a white knob at the right when on; an empty outlined track with a small grey knob at the left when off.
 local function switch(on)
-    local w, h, k = s(56), s(30), s(24)
-    local knob = FrameContainer:new { background = on and WHITE or BLACK, bordersize = 0, radius = math.floor(k / 2), padding = 0, margin = 0, box(k, k) }
-    local track = FrameContainer:new { background = on and Header.accent() or WHITE, bordersize = Size.border.default, radius = math.floor(h / 2),
-        padding = 0, margin = 0, bordercolor = BLACK,
-        HorizontalGroup:new { align = "center", HorizontalSpan:new { width = on and (w - k - s(6)) or s(2) }, knob, HorizontalSpan:new { width = on and s(2) or (w - k - s(6)) } } }
+    local bw = Size.border.default
+    local w, h, k = s(54), s(30), s(18)
+    local inner = w - 2 * bw
+    local m = math.floor((h - 2 * bw - k) / 2) -- the same gap above, below and beside the knob
+    local knob = FrameContainer:new { background = on and WHITE or Blitbuffer.COLOR_GRAY_4, bordersize = 0, radius = math.floor(k / 2), padding = 0, margin = 0, box(k, k) }
+    local track = FrameContainer:new { background = on and Header.accent() or WHITE, bordersize = bw, radius = math.floor(h / 2),
+        padding = 0, margin = 0, bordercolor = on and Header.accent() or Blitbuffer.COLOR_GRAY_4,
+        HorizontalGroup:new { align = "center", HorizontalSpan:new { width = on and (inner - k - m) or m }, knob, HorizontalSpan:new { width = on and m or (inner - k - m) } } }
     return CenterContainer:new { dimen = Geom:new { w = w + s(4), h = h + s(4) }, track }
 end
 
