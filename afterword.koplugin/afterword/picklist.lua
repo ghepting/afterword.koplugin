@@ -148,6 +148,11 @@ local function button(text, solid)
     }
 end
 
+-- A small bookmark: this book is on one of your want-to-read lists (whichever service it came from).
+local function bookmark(size)
+    return IconWidget:new { icon = "bookmark", width = size, height = size, alpha = true }
+end
+
 -- A small pill with a few words: what a book needs a reader to know before choosing it ("Book 4 missing"). Solid black on the picks;
 -- `quiet` (white with a thin outline, like a pick's second button) on the lists below, where it should not shout.
 local function badge(text, size, quiet)
@@ -279,11 +284,6 @@ function PickRow:buildPicks()
         if i < #self.entry.cards then row[#row + 1] = HorizontalSpan:new { width = d.card_w - built:getSize().w + d.col_gap } end
     end
     return row
-end
-
--- A small bookmark: this book is on one of your want-to-read lists (whichever service it came from).
-local function bookmark(size)
-    return IconWidget:new { icon = "bookmark", width = size, height = size, alpha = true }
 end
 
 -- What a list's text under a book is made of, top to bottom: the title (two lines at most), the author, a grey line, a thin bar.

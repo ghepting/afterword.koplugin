@@ -199,10 +199,16 @@ function Afterword:suggestions(file, without, just_finished, expand)
     -- The books you mean to read, from the lists you imported: those you own are tagged and boosted, the rest may get a row.
     local Wanted = require("afterword/wanted")
     local merged = Wanted.merged(G_reader_settings)
-    local wanted, unowned
+    local wanted, unowned, wanted_order
     if #merged.books > 0 then
         local owned, missing = Wanted.match(merged, library)
         wanted = owned
+        local path_of = {}
+        for path, entry in pairs(owned) do path_of[entry] = path end
+        wanted_order = {}
+        for _i, w in ipairs(merged.books) do -- the books you have, in the order of the lists
+            if path_of[w] then wanted_order[#wanted_order + 1] = path_of[w] end
+        end
         if Wanted.show_unowned(G_reader_settings) then
             unowned = missing
             local dir = require("afterword/hardcover").cover_dir() -- a cover fetched when Hardcover was synced, found by the book's name
@@ -214,7 +220,7 @@ function Afterword:suggestions(file, without, just_finished, expand)
     end
     return Suggest.groups {
         per_group = 6, -- more than a row shows: the page takes as many as it has room for
-        wanted = wanted, boost = Wanted.boost(G_reader_settings), unowned = unowned,
+        wanted = wanted, wanted_order = wanted_order, boost = Wanted.boost(G_reader_settings), unowned = unowned,
         current = file, follow = (not file) and history[1] or nil, finished = just_finished and file or nil, library = library, status_of = status_of, without = without,
         rating_of = function(path)
             local info = require("ui/widget/booklist").getBookInfo(path)
@@ -301,7 +307,7 @@ function Afterword:askAboutUnowned(book, again)
     if series then about = (about ~= "" and about .. " \u{00B7} " or "") .. series end
     about = (about ~= "" and about .. " \u{00B7} " or "") .. _("not on this device")
     UIManager:show(Sheet.Sheet:new { title = book.title or "?", subtitle = about, options = {
-        { title = _("Stop showing books I don't own"), subtitle = _("Turn the Want to read row off. Switch it on again in Preferences."),
+        { title = _("Stop showing books I don't own"), subtitle = _("They stay on your lists. Switch it on again in Preferences."),
           callback = function() Wanted.set_show_unowned(G_reader_settings, false); again() end },
     }, cancel_text = _("Cancel") })
 end

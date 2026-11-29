@@ -44,3 +44,6 @@ The picks list (`picklist.lua`, `main.lua:showPicker`): a tap or a hold on a boo
 Test drivers must not touch the emulator's state: stop his window, keep and restore `settings.reader.lua` (`/tmp/awshot.sh` did this), never call `exclusions:clear()` or delete the want-to-read settings there.
 
 Collections: `afterword/collections.lua` keeps the set of collections whose books fill the "From your collections" row (`afterword_collections`; it also carries over the old single `afterword_collection` and forgets the old skipped-collections list), `Suggest.groups` takes `ctx.collections` and deals a book from each in turn, and Preferences › Collections is one switch per collection. There is no "skip a collection" and no single featured collection.
+
+The Want to read section (`Suggest.groups`, group `want_to_read`): the books of the lists that are in the library (`ctx.wanted_order`, from `main.lua`, in list order, only when the boost is on) are claimed before Recently added, up to three; the books not in the library (`ctx.unowned`, only when "Show books I don't own" is on) follow them while there is room. Turning that switch off never removes the section, only the books that are not on the device.
+

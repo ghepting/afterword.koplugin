@@ -19,6 +19,7 @@
 --   ctx.collections  { { name, paths }, ... } the collections chosen in settings, each in its own order; or nil
 --   ctx.wanted       { [path] = entry } the books of your want-to-read list that are in the library (wanted.lua); they are tagged (`listed`)
 --   ctx.boost        false to not rank them higher (default: they are picked for you first, and come first in Recently added)
+--   ctx.wanted_order { path, ... } the same books in the order of the list(s); they fill the Want to read section (unless the boost is off)
 --   ctx.unowned      { { title, author, series, series_index, cover_file }, ... } the books of that list you do not have (cover_file: a picture of the cover, when there is one); a "Want to read" row of up to three (nil: no row)
 --   ctx.per_group    how many in each group (default 4, a shelf of covers)
 --   ctx.expand       the name of one group to fill without a limit, or "*" for all of them (for the "All" screens and their counts)
@@ -383,6 +384,14 @@ function Suggest.groups(ctx)
     end
     offer("different", "something_different", different)
 
+    -- 5b. Want to read: the books of your lists that you have, in the order of the lists. Claimed before Recently added so they are not lost
+    -- there; the books you do not have follow them, when asked for (ctx.unowned), below.
+    local wanted_group = { cap = math.min(per, 3) } -- three: the section is one line across, a book to each of three columns
+    local want_hidden = (ctx.hidden_groups or {})["want_to_read"]
+    if ctx.wanted_order and ctx.boost ~= false and not want_hidden then
+        for _i, path in ipairs(ctx.wanted_order) do take(wanted_group, path, nil, false, { listed = false }) end -- the section says it: no mark on each
+    end
+
     -- 6. Recently added: the newest books you have not started.
     local recent = { cap = room("recently_added") }
     local candidates = {}
@@ -421,15 +430,14 @@ function Suggest.groups(ctx)
     end
 
 
-    -- Books of your want-to-read list that you do not have: only when asked for (ctx.unowned). Nothing to open, so they come last.
-    if ctx.unowned and not (ctx.hidden_groups or {})["want_to_read"] then
-        local wanted = {}
+    -- The books of your lists you do not have: only when asked for (ctx.unowned). Nothing to open, so they follow the ones you have.
+    if ctx.unowned and not want_hidden then
         for _i, w in ipairs(ctx.unowned) do
-            if #wanted >= math.min(per, 3) then break end -- three: the row is one line across, a book to each of the list's three columns
-            wanted[#wanted + 1] = { title = w.title, authors = w.author, series = w.series, series_index = w.series_index, unowned = true, cover_file = w.cover_file }
+            if #wanted_group >= wanted_group.cap then break end
+            wanted_group[#wanted_group + 1] = { title = w.title, authors = w.author, series = w.series, series_index = w.series_index, unowned = true, cover_file = w.cover_file }
         end
-        if #wanted > 0 then out[#out + 1] = { id = "wanted", name = "want_to_read", books = wanted } end
     end
+    if #wanted_group > 0 and not want_hidden then out[#out + 1] = { id = "wanted", name = "want_to_read", books = wanted_group } end
 
     -- Shown in this order, which is not the order they claim books in: the single picks first, then what you were reading, then lists.
     local rank = { next_in_series = 1, picked_for_you = 2, something_different = 3, started = 4, more_by_author = 5, collection = 6, recently_added = 7, on_hold = 8, want_to_read = 9 }
