@@ -29,7 +29,7 @@ local s, face = H.s, H.face
 
 local Sheet = InputContainer:extend { modal = true }
 
--- Sheet:new { title, subtitle, cover_path, options = { { title, subtitle, callback }, ... }, cancel_text, on_close }
+-- Sheet:new { title, subtitle, cover_path, tags = "Fantasy · Romance", description = "..." (under the book, a few lines), action = { text, callback } (a solid button beside the book), options = { { title, subtitle, callback }, ... }, cancel_text, on_close }
 function Sheet:init()
     local W, SH = Screen:getWidth(), Screen:getHeight()
     self.dimen = Geom:new { x = 0, y = 0, w = W, h = SH }
@@ -47,13 +47,32 @@ function Sheet:init()
         top[#top + 1] = HorizontalSpan:new { width = s(14) }
         text_w = inner - cover:getSize().w - s(14)
     end
+    local action = self.action and H.button(self.action.text, true)
+    if action then text_w = text_w - action:getSize().w - s(14) end
     local texts = VerticalGroup:new { align = "left",
         TextWidget:new { text = self.title or "", face = Font:getFace("tfont", 19), max_width = text_w, truncate_with_ellipsis = true } }
     if self.subtitle and self.subtitle ~= "" then
         texts[#texts + 1] = TextWidget:new { text = self.subtitle, face = face(12), fgcolor = H.GREY, max_width = text_w, truncate_with_ellipsis = true }
     end
-    top[#top + 1] = texts
+    if action then
+        top[#top + 1] = LeftContainer:new { dimen = Geom:new { w = text_w, h = texts:getSize().h }, texts }
+        top[#top + 1] = HorizontalSpan:new { width = s(14) }
+        top[#top + 1] = Header.tappable(action, function() self:close(); self.action.callback() end)
+    else
+        top[#top + 1] = texts
+    end
     panel[#panel + 1] = top
+    -- what else is known of the book: its tags, and the start of its description
+    local function indented(widget) return HorizontalGroup:new { HorizontalSpan:new { width = pad }, widget } end
+    if self.tags and self.tags ~= "" then
+        panel[#panel + 1] = VerticalSpan:new { width = s(10) }
+        panel[#panel + 1] = indented(TextWidget:new { text = self.tags, face = face(12), bold = true, fgcolor = H.GREY, max_width = inner, truncate_with_ellipsis = true })
+    end
+    if self.description and self.description ~= "" then
+        local f = face(12)
+        panel[#panel + 1] = VerticalSpan:new { width = s(8) }
+        panel[#panel + 1] = indented(TextBoxWidget:new { text = self.description, face = f, width = inner, height = 4 * H.line_height(f), height_overflow_show_ellipsis = true })
+    end
     panel[#panel + 1] = VerticalSpan:new { width = s(12) }
     local function rule() return HorizontalGroup:new { HorizontalSpan:new { width = pad },
         LineWidget:new { dimen = Geom:new { w = inner, h = Size.line.thin }, background = Blitbuffer.COLOR_GRAY } } end

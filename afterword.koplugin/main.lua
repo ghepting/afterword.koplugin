@@ -207,7 +207,7 @@ local function collection_paths(name)
 end
 
 -- What to read next, in groups, for the book just finished.
-function Afterword:suggestions(file, without, just_finished)
+function Afterword:suggestions(file, without, just_finished, expand)
     local library, history, collection = {}, {}, nil
     local ok, err = pcall(function()
         local BIM = require("bookinfomanager")
@@ -229,7 +229,25 @@ function Afterword:suggestions(file, without, just_finished)
         if #paths > 0 then collection = { name = name, paths = paths } end
     end
     local lfs = require("libs/libkoreader-lfs")
+    -- The books you mean to read, from the lists you imported: those you own are tagged and boosted, the rest may get a row.
+    local Wanted = require("afterword/wanted")
+    local merged = Wanted.merged(G_reader_settings)
+    local wanted, unowned
+    if #merged.books > 0 then
+        local owned, missing = Wanted.match(merged, library)
+        wanted = owned
+        if Wanted.show_unowned(G_reader_settings) then
+            unowned = missing
+            local dir = require("afterword/hardcover").cover_dir() -- a cover fetched when Hardcover was synced, found by the book's name
+            for _i, w in ipairs(unowned) do
+                local file = dir .. "/" .. Wanted.cover_name(w)
+                if lfs.attributes(file, "mode") == "file" then w.cover_file = file end
+            end
+        end
+    end
     return Suggest.groups {
+        per_group = 6, -- more than a row shows: the page takes as many as it has room for
+        wanted = wanted, boost = Wanted.boost(G_reader_settings), unowned = unowned,
         current = file, follow = (not file) and history[1] or nil, finished = just_finished and file or nil, library = library, status_of = status_of, without = without,
         rating_of = function(path)
             local info = require("ui/widget/booklist").getBookInfo(path)
@@ -250,7 +268,7 @@ function Afterword:suggestions(file, without, just_finished)
         end,
         history = history, collection = collection,
         hidden = ex:hidden_paths(os.time(), collection_paths), hidden_authors = ex:get("author"), hidden_series = ex:get("series"),
-        hidden_groups = ex:get("group"),
+        hidden_groups = ex:get("group"), expand = expand,
     }
 end
 
@@ -258,9 +276,9 @@ local function first_author(book)
     return tostring(book.authors or ""):match("[^\n]+")
 end
 
--- Press and hold on a book in the list: a sheet of what to stop suggesting. `where` is the card or column it sits in (its heading and row).
--- `again` rebuilds the list once something is hidden; an Undo bar then offers to put it back.
-function Afterword:askToHide(book, where, again)
+-- A touch on a book: one sheet with everything that can be done with it, so nothing is hidden behind a second press. `where` is the card or
+-- column it sits in (its heading and group; a row is switched off in Preferences, not here); `go` opens it. `again` rebuilds the screen once something is hidden; an Undo bar then offers to put it back.
+function Afterword:askAboutBook(book, where, again, go)
     local Sheet = require("afterword/sheet")
     local ex = exclusions()
     local function hide(kind, key, value, said)
@@ -268,35 +286,57 @@ function Afterword:askToHide(book, where, again)
         again()
         Sheet.Toast.show { text = said, undo_text = _("Undo"), on_undo = function() ex:remove(kind, key); again() end }
     end
-    local function fewer()
-        local options = {}
-        local author = first_author(book)
+    local author = first_author(book)
+    local about = author or ""
+    local series = require("afterword/suggest").series_text(book)
+    if series then about = (about ~= "" and about .. " \u{00B7} " or "") .. series end
+    -- Stop suggesting: which of the things it is part of? A sheet of its own, so the first one stays short.
+    local function stop()
+        local choices = {
+            { title = _("This book"), subtitle = _("It stays in your library"),
+              callback = function() hide("book", book.path, nil, T(_("Hidden: %1"), book.title or "?")) end },
+        }
         if author and author ~= "" then
-            options[#options + 1] = { title = T(_("Books by %1"), author), subtitle = _("Never suggest this author"),
+            choices[#choices + 1] = { title = T(_("Author: %1"), author), subtitle = _("Never suggest this author"),
                 callback = function() hide("author", author, nil, T(_("Hidden: books by %1"), author)) end }
         end
         if book.series and book.series ~= "" then
-            options[#options + 1] = { title = T(_("The series %1"), book.series), subtitle = _("Never suggest this series"),
+            choices[#choices + 1] = { title = T(_("Series: %1"), book.series), subtitle = _("Never suggest this series"),
                 callback = function() hide("series", book.series, nil, T(_("Hidden: the series %1"), book.series)) end }
         end
-        if where and where.group then
-            options[#options + 1] = { title = T(_("The row \"%1\""), where.heading or where.group), subtitle = _("Hide the whole row"),
-                callback = function() hide("group", where.group, nil, T(_("Hidden: the row \"%1\""), where.heading or where.group)) end }
-        end
-        UIManager:show(Sheet.Sheet:new { title = book.title or "?", subtitle = _("Fewer like this"), cover_path = book.path, options = options, cancel_text = _("Cancel") })
+        UIManager:show(Sheet.Sheet:new { title = book.title or "?", subtitle = _("Stop suggesting\u{2026}"), cover_path = book.path, options = choices, cancel_text = _("Cancel") })
     end
-    local by = first_author(book)
-    local about = by or ""
-    local series = require("afterword/suggest").series_text(book)
-    if series then about = (about ~= "" and about .. " \u{00B7} " or "") .. series end
     local options = {
-        { title = _("Don't suggest this book"), subtitle = _("It stays in your library"),
-          callback = function() hide("book", book.path, nil, T(_("Hidden: %1"), book.title or "?")) end },
-        { title = _("Not now"), subtitle = T(_("Ask again in %1 days"), SNOOZE_DAYS),
+        { title = _("Snooze"), subtitle = T(_("Ask again in %1 days"), SNOOZE_DAYS),
           callback = function() hide("snooze", book.path, os.time() + SNOOZE_DAYS * Exclusions.DAY, T(_("Snoozed for %1 days: %2"), SNOOZE_DAYS, book.title or "?")) end },
-        { title = _("Fewer like this"), subtitle = _("Hide its author, its series, or this row"), callback = fewer },
+        { title = _("Stop suggesting"), subtitle = _("This book, its author or its series"), callback = stop },
     }
-    UIManager:show(Sheet.Sheet:new { title = book.title or "?", subtitle = about, cover_path = book.path, options = options, cancel_text = _("Cancel") })
+    local tags = {}
+    for i = 1, math.min(5, #(book.tags or {})) do tags[i] = book.tags[i] end
+    local description = tostring(book.description or ""):gsub("<[^>]*>", " "):gsub("&nbsp;", " "):gsub("&amp;", "&"):gsub("&#?%w+;", ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    UIManager:show(Sheet.Sheet:new { title = book.title or "?", subtitle = about, cover_path = book.path, options = options, cancel_text = _("Cancel"),
+        tags = table.concat(tags, " \u{00B7} "), description = description,
+        action = go and { text = _("Start reading"), callback = go } or nil }) -- the book's own button, beside it
+end
+
+-- The list again, with whatever changed.
+function Afterword:reshow(info, on_open, opts)
+    if self.picker then UIManager:close(self.picker); self.picker = nil end
+    self:showPicker(info, on_open, opts)
+end
+
+-- A book of your want-to-read list that is not in the library: there is nothing to open, so a sheet says so and offers to stop showing them.
+function Afterword:askAboutUnowned(book, again)
+    local Sheet = require("afterword/sheet")
+    local Wanted = require("afterword/wanted")
+    local about = tostring(book.authors or ""):gsub("\n", ", ")
+    local series = Suggest.series_text(book)
+    if series then about = (about ~= "" and about .. " \u{00B7} " or "") .. series end
+    about = (about ~= "" and about .. " \u{00B7} " or "") .. _("not on this device")
+    UIManager:show(Sheet.Sheet:new { title = book.title or "?", subtitle = about, options = {
+        { title = _("Stop showing books I don't own"), subtitle = _("Turn the Want to read row off. Switch it on again in Preferences."),
+          callback = function() Wanted.set_show_unowned(G_reader_settings, false); again() end },
+    }, cancel_text = _("Cancel") })
 end
 
 -- The mark in the list's header opens this, as ShelfSpace's logo does: the plugin's own few actions.
@@ -315,8 +355,15 @@ function Afterword:showMarkMenu(after_preferences)
 end
 
 -- What the person told Afterword not to suggest, in one place. `on_done` runs when it is closed.
+-- What the screens of Preferences call for a book that was tapped (a book of a want-to-read list): its sheet, whose Open closes them and opens it.
+function Afterword:openFromPrefs(path, book)
+    local Prefs = require("afterword/prefs")
+    self:askAboutBook(book or { path = path }, nil, function() local menu = Prefs.top(); if menu then menu:rebuild() end end,
+        function() Prefs.close_all(true); self:openBook(path) end)
+end
+
 function Afterword:showPreferences(on_done)
-    require("afterword/prefs").show(on_done)
+    require("afterword/prefs").show(on_done, function(path, book) self:openFromPrefs(path, book) end)
 end
 
 -- The list when it has nothing in it: either nothing has been hidden (so there is nothing to suggest from), or what was hidden
@@ -354,6 +401,35 @@ function Afterword:showNothing(reshow)
     })
 end
 
+-- "All ›" on a column's heading: every book of that row, in pages. Want to read is the list browser. Closing it shows the picks again, in
+-- case something was hidden on the way.
+function Afterword:showAll(column, info, on_open, opts)
+    local Prefs = require("afterword/prefs")
+    local function open(path, book) self:openFromPrefs(path, book) end
+    local group, title = column.group, column.heading
+    local back = function() self:reshow(info, on_open, opts) end
+    if group == "want_to_read" then
+        Prefs.open(Prefs.screens.browse("all"), back, open)
+        return
+    end
+    local order = {
+        started = _("most recent first"), recently_added = _("newest first"), collection = _("in the order of the collection"),
+        on_hold = _("the longest wait first"), more_by_author = _("series together, in order"),
+    }
+    Prefs.open(Prefs.screens.books {
+        title = title, order = order[group],
+        load = function()
+            for _i, g in ipairs(self:suggestions(info.file, opts.without, opts.just_finished, "*")) do
+                if g.name == group then return g.books end
+            end
+            return {}
+        end,
+        on_book = function(book, again)
+            self:askAboutBook(book, { group = group, heading = title }, again, function() Prefs.close_all(true); self:openBook(book.path) end)
+        end,
+    }, back, open)
+end
+
 -- The list of suggestions. Tapping a book opens it; pressing and holding one offers to stop suggesting it.
 -- `opts.title` names it; `opts.without` leaves out the groups that are about the book you are leaving; `opts.just_finished` says the
 -- open book has been finished, so its sequel is next in line although it may not be marked finished yet.
@@ -361,6 +437,10 @@ function Afterword:showPicker(info, on_open, opts)
     opts = opts or {}
     local PickMenu = require("afterword/picklist")
     local groups = self:suggestions(info.file, opts.without, opts.just_finished)
+    -- how many books each group has in all, for the badge on its heading (and no badge when the row already shows them all)
+    local totals = {}
+    for _i, g in ipairs(self:suggestions(info.file, opts.without, opts.just_finished, "*")) do totals[g.name] = #g.books end
+    totals.want_to_read = #require("afterword/wanted").merged(G_reader_settings).books
     local first_author = info.author and info.author:match("^[^,]+") or nil
     local heading = {
         next_in_series = function() return _("Next in the series") end,
@@ -373,12 +453,14 @@ function Afterword:showPicker(info, on_open, opts)
         something_different = function() return _("Something different") end,
         recently_added = function() return _("Recently added") end,
         on_hold = function() return _("On hold") end,
+        want_to_read = function() return _("Want to read") end,
         started = function() return _("Keep reading") end,
     }
     -- The first two single picks sit side by side at the top; every other group (and any further single pick) is a column of books
     -- below them, three columns to a row.
     local single = { next_in_series = true, picked_for_you = true, something_different = true }
     local items, cards, columns = {}, {}, {}
+    local strip -- the Want to read row: its books side by side in one row, not a column of its own with two empty places beside it
     for _i, g in ipairs(groups) do
         local name = (heading[g.name] or function() return g.name end)(g)
         if single[g.name] and #cards < 2 then
@@ -387,36 +469,59 @@ function Afterword:showPicker(info, on_open, opts)
                 heading = name, group = g.name, book = book, why = (Suggest.explain(g.name, book, g)),
                 solid = #cards == 0, button = _("Start reading"),
             }
+        elseif g.name == "want_to_read" then
+            strip = {}
+            for k, book in ipairs(g.books) do
+                strip[k] = { heading = k == 1 and name or " ", group = g.name, books = { book }, more = k == 1, total = totals[g.name] }
+            end
         else
-            columns[#columns + 1] = { heading = name, group = g.name, books = g.books, progress = g.name == "started" }
+            columns[#columns + 1] = { heading = name, group = g.name, books = g.books, progress = g.name == "started", more = true, total = totals[g.name] }
         end
     end
     if #cards > 0 then items[#items + 1] = { kind = "picks", cards = cards } end
+    -- Rows of three columns. A last row with fewer is never left half empty: one column spreads across the row, one book in each third;
+    -- two share it, each half again as wide.
     for first = 1, #columns, 3 do
         local row = {}
         for i = first, math.min(first + 2, #columns) do row[#row + 1] = columns[i] end
-        items[#items + 1] = { kind = "lists", columns = row }
+        local item = { kind = "lists", columns = row }
+        if #row == 1 then
+            local column, books = row[1], row[1].books
+            local n = math.min(3, #books) -- one line of three, as the Want to read row is; the rows above get the height
+            item.columns = {}
+            for k = 1, n do
+                item.columns[k] = { heading = k == 1 and column.heading or " ", group = column.group, books = {}, more = k == 1 and column.more or nil, total = column.total, progress = column.progress }
+            end
+            for k = 1, n do table.insert(item.columns[(k - 1) % 3 + 1].books, books[k]) end
+        elseif #row == 2 then
+            item.spans = { 1.5, 1.5 }
+        end
+        items[#items + 1] = item
     end
+    if strip then items[#items + 1] = { kind = "lists", columns = strip } end
     if #items == 0 then
         self:showNothing(function() self:showPicker(info, on_open, opts) end)
         return
+    end
+    -- A touch or a long press on a book: its sheet (a book you do not have gets its own, which cannot be opened or hidden).
+    local function sheet(book, where)
+        if book.unowned then self:askAboutUnowned(book, function() self:reshow(info, on_open, opts) end) return end
+        self:askAboutBook(book, where, function() self:reshow(info, on_open, opts) end, function() on_open(book.path) end)
     end
     local menu
     menu = PickMenu:new {
         title = opts.title or _("Pick next"), item_table = items, items_max_lines = 2, -- rows of different heights: PickMenu measures and draws them
         is_borderless = true, is_popout = false, covers_fullscreen = true, is_enable_shortcut = false,
         close_callback = function() UIManager:close(menu) end,
-        on_open = function(book) on_open(book.path) end,
+        on_open = function(book, direct, where) -- `direct`: the Start reading button, which says what it does
+            if direct and not book.unowned then on_open(book.path) else sheet(book, where) end
+        end,
+        on_hide = sheet,
+        on_all = function(column) self:showAll(column, info, on_open, opts) end,
         on_mark = function()
             self:showMarkMenu(function()
                 if self.picker then UIManager:close(self.picker); self.picker = nil end
                 self:showPicker(info, on_open, opts) -- the same list, with whatever changed
-            end)
-        end,
-        on_hide = function(book, where)
-            self:askToHide(book, where, function()
-                if self.picker then UIManager:close(self.picker); self.picker = nil end
-                self:showPicker(info, on_open, opts) -- the same list, without the book
             end)
         end,
     }

@@ -9,6 +9,7 @@ local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
 local Exclusions = require("afterword/exclusions")
 local Font = require("ui/font")
+local IconWidget = require("ui/widget/iconwidget")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
@@ -24,7 +25,10 @@ local OverlapGroup = require("ui/widget/overlapgroup")
 local PickMenu = require("afterword/picklist")
 local RightContainer = require("ui/widget/container/rightcontainer")
 local Size = require("ui/size")
+local Hardcover = require("afterword/hardcover")
 local Store = require("afterword/store")
+local Suggest = require("afterword/suggest")
+local Wanted = require("afterword/wanted")
 local TextWidget = require("ui/widget/textwidget")
 local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
@@ -45,7 +49,7 @@ Prefs.ROWS = {
     { "next_in_series", _("Next in the series") }, { "picked_for_you", _("Picked for you") },
     { "something_different", _("Something different") }, { "started", _("Keep reading") },
     { "more_by_author", _("More by this author") }, { "collection", _("From your collection") },
-    { "recently_added", _("Recently added") }, { "on_hold", _("On hold") },
+    { "recently_added", _("Recently added") }, { "on_hold", _("On hold") }, { "want_to_read", _("Want to read") },
 }
 
 local function exclusions() return Exclusions.new(G_reader_settings) end
@@ -149,9 +153,22 @@ end
 local HEIGHT = {
     lead = 74, summary = 74, strip = 120, heading = 54, filter = 64, selectall = 54, item = 66, cover_item = 84, toggle = 62,
     segment = 88, message = 250, plain = 62, button = 66, spacer = 80, hint = 44,
+    tabs = 64, listing = 76, pair = 76, note = 44,
 }
 
 local function row_height(entry) return s(entry.height or HEIGHT[entry.kind] or 60) end
+
+-- The width of each tab of a row of tabs, the same for drawing and for finding which one was tapped.
+local function tab_widths(labels)
+    local widths = {}
+    for i, label in ipairs(labels) do
+        local widget = TextWidget:new { text = label, face = face(13), bold = true }
+        widths[i] = widget:getSize().w + s(28)
+        widget:free()
+    end
+    return widths
+end
+local TAB_GAP = 8
 
 -- The widget for an entry, `w` wide. Taps are answered by entry.on_tap(x), x being across the row.
 local function build(entry, w, state)
@@ -214,7 +231,9 @@ local function build(entry, w, state)
         parts[#parts + 1] = col
         return over(LeftContainer:new { dimen = Geom:new { w = w, h = h }, parts }, right_of(checkbox(entry.checked and "on" or "off"), h))
     elseif k == "toggle" then
-        return over(LeftContainer:new { dimen = Geom:new { w = w, h = h }, left(text(entry.text, 16, true, BLACK, inner - s(90))) }, right_of(switch(entry.on), h))
+        local col = VerticalGroup:new { align = "left", text(entry.text, 16, true, BLACK, inner - s(90)) }
+        if entry.sub then col[#col + 1] = text(entry.sub, 12, false, GREY, inner - s(90)) end
+        return over(LeftContainer:new { dimen = Geom:new { w = w, h = h }, left(col) }, right_of(switch(entry.on), h))
     elseif k == "segment" then
         local widths = { s(66), s(100), s(52) }
         local col = VerticalGroup:new { align = "left", text(entry.text, 16, true, BLACK, w - 2 * pad - s(230)) }
@@ -232,6 +251,39 @@ local function build(entry, w, state)
             col[#col + 1] = VerticalSpan:new { width = s(8) }
         end
         return CenterContainer:new { dimen = Geom:new { w = w, h = h }, col }
+    elseif k == "tabs" then
+        local widths = tab_widths(entry.labels)
+        local row = HorizontalGroup:new { align = "center", HorizontalSpan:new { width = pad } }
+        for i, label in ipairs(entry.labels) do
+            local on = i == entry.chosen
+            row[#row + 1] = FrameContainer:new { background = on and Header.accent() or WHITE, bordersize = Size.border.thin, radius = s(16), padding = 0, margin = 0,
+                CenterContainer:new { dimen = Geom:new { w = widths[i], h = s(32) },
+                    TextWidget:new { text = label, face = face(13), bold = on, fgcolor = on and WHITE or BLACK } } }
+            row[#row + 1] = HorizontalSpan:new { width = s(TAB_GAP) }
+        end
+        return row
+    elseif k == "listing" then
+        local parts = HorizontalGroup:new { align = "center", HorizontalSpan:new { width = pad } }
+        parts[#parts + 1] = H.cover(entry.cover, entry.text, s(40), s(60), entry.cover_file) -- a book that is not on the device has Hardcover's cover, or an empty frame
+        parts[#parts + 1] = HorizontalSpan:new { width = s(14) }
+        local text_w = inner - s(54) - s(110)
+        local col = VerticalGroup:new { align = "left", text(entry.text, 16, true, BLACK, text_w) }
+        if entry.sub then col[#col + 1] = text(entry.sub, 12, false, GREY, text_w) end
+        parts[#parts + 1] = col
+        local side = VerticalGroup:new { align = "right" }
+        if entry.listed then side[#side + 1] = IconWidget:new { icon = "bookmark", width = s(15), height = s(15), alpha = true } end -- on a want-to-read list
+        if entry.marks and entry.marks ~= "" then side[#side + 1] = text(entry.marks, 12, true) end -- a row with no mark (a book of a row of the picks) has its status on top
+        side[#side + 1] = text(entry.status or "", 11, false, GREY)
+        return over(LeftContainer:new { dimen = Geom:new { w = w, h = h }, parts }, right_of(side, h))
+    elseif k == "pair" then
+        local half = math.floor((inner - s(12)) / 2)
+        local function button(label)
+            return FrameContainer:new { bordersize = Size.border.default, radius = s(8), padding = s(10), margin = 0, background = WHITE,
+                CenterContainer:new { dimen = Geom:new { w = half - s(24), h = s(26) }, text(label, 14, true) } }
+        end
+        return left(HorizontalGroup:new { button(entry.first), HorizontalSpan:new { width = s(12) }, button(entry.second) })
+    elseif k == "note" then
+        return left(text(entry.text, 12, false, GREY, inner))
     elseif k == "hint" then
         return CenterContainer:new { dimen = Geom:new { w = w, h = h }, text(entry.text, 12, false, GREY, inner) }
     end
@@ -241,7 +293,7 @@ end
 local PrefRow = InputContainer:extend {}
 
 function PrefRow:init()
-    self.ges_events = { TapSelect = { GestureRange:new { ges = "tap", range = self.dimen } } }
+    self.ges_events = { TapSelect = { GestureRange:new { ges = "tap", range = self.dimen } }, HoldSelect = { GestureRange:new { ges = "hold", range = self.dimen } } }
     local w, h = self.dimen.w, self.dimen.h
     local group = VerticalGroup:new { align = "left" }
     group[#group + 1] = LeftContainer:new { dimen = Geom:new { w = w, h = h - Size.line.thin }, build(self.entry, w, self.menu.state) }
@@ -254,6 +306,11 @@ end
 
 function PrefRow:onTapSelect(arg, ges)
     if self.entry.on_tap then self.entry.on_tap(ges.pos.x - self.dimen.x, self.dimen.w) end
+    return true
+end
+function PrefRow:onHoldSelect()
+    if self.entry.on_hold then self.entry.on_hold()
+    elseif self.entry.kind == "listing" and self.entry.on_tap then self.entry.on_tap() end -- a book's hold does what its tap does
     return true
 end
 function PrefRow:onFocus() return true end
@@ -278,15 +335,26 @@ end
 function PrefMenu:layoutRows(avail)
     self.dims = { width = self.inner_dimen.w }
     self.page_items = {}
-    local items, used = {}, 0
+    local sticky -- a row that heads every page (the count under the title of a long list)
     for i, item in ipairs(self.item_table) do
         item.px = row_height(item) -- in pixels; item.height stays in the units the screens gave, so a second layout does not scale it again
-        if used + item.px > avail and #items > 0 then
-            table.insert(self.page_items, items)
-            items, used = {}, 0
+        if item.sticky and not sticky then sticky = i end
+    end
+    local items, used, floor = {}, 0, 0
+    local function begin()
+        items, used, floor = {}, 0, 0
+        if sticky then items[1], used, floor = sticky, self.item_table[sticky].px, 1 end
+    end
+    begin()
+    for i, item in ipairs(self.item_table) do
+        if i ~= sticky then
+            if used + item.px > avail and #items > floor then
+                table.insert(self.page_items, items)
+                begin()
+            end
+            table.insert(items, i)
+            used = used + item.px
         end
-        table.insert(items, i)
-        used = used + item.px
     end
     table.insert(self.page_items, items)
 end
@@ -375,14 +443,14 @@ end
 local stack = {}
 
 -- spec: { heading, build(state, menu) -> entries, bar(state, menu) -> { label, buttons } | nil }
-function Prefs.push(spec, on_done)
+function Prefs.push(spec, on_done, back_to_picks)
     local state = { selected = {}, count = 0 }
     local parent = stack[#stack]
     local menu = PrefMenu:new {
         heading = spec.heading, title = spec.heading, spec = spec, state = state, item_table = spec.build(state, nil),
         is_borderless = true, is_popout = false, covers_fullscreen = true, is_enable_shortcut = false,
         items_max_lines = 2, -- rows of different heights: Menu asks setupItemHeights for the pages
-        on_back = parent and function() Prefs.pop() end or nil,
+        on_back = parent and function() Prefs.pop() end or (back_to_picks and function() Prefs.close_all() end) or nil, -- a screen opened from the picks goes back to them
         close_callback = function() Prefs.close_all() end,
     }
     menu.on_done = on_done
@@ -400,14 +468,21 @@ function Prefs.pop()
     if parent then parent:rebuild() end
 end
 
-function Prefs.close_all()
+-- A screen of its own, opened from outside Preferences (the "All ›" of a row of the picks); `open_book(path, book)` asks whether to open a book of it.
+function Prefs.open(spec, on_done, open_book)
+    if stack[1] then return end
+    Prefs.open_book = open_book
+    Prefs.push(spec, on_done, true)
+end
+
+function Prefs.close_all(skip_done)
     local root
     for i = #stack, 1, -1 do
         root = stack[i]
         UIManager:close(stack[i])
         stack[i] = nil
     end
-    if root and root.on_done then root.on_done() end
+    if root and root.on_done and not skip_done then root.on_done() end
 end
 
 -- ----------------------------------------------------------------------------------------------------------------------------------------
@@ -645,6 +720,384 @@ local function collections_screen()
     end }
 end
 
+-- ----------------------------------------------------------------------------------------------------------------------------------------
+-- Want to read: the lists you imported, and a screen to browse them
+
+local SOURCES = {
+    goodreads = { _("Goodreads"), "GR" }, storygraph = { _("StoryGraph"), "SG" }, hardcover = { _("Hardcover"), "HC" }
+}
+local function source_name(key) return SOURCES[key] and SOURCES[key][1] or tostring(key) end
+local function source_mark(key) return SOURCES[key] and SOURCES[key][2] or tostring(key):upper():sub(1, 3) end
+
+-- "today", "3 days ago": when a list was imported, in the words of the On hold row.
+local function ago(time)
+    local said = Suggest.put_down_text(time, os.time())
+    return said and said:lower() or nil
+end
+
+-- The picture of a book's cover kept on the device (fetched when Hardcover was synced), or nil.
+local function cover_file_of(book)
+    local file = Hardcover.cover_dir() .. "/" .. Wanted.cover_name(book)
+    return require("libs/libkoreader-lfs").attributes(file, "mode") == "file" and file or nil
+end
+
+local function count_of(set)
+    local n = 0
+    for _key in pairs(set) do n = n + 1 end
+    return n
+end
+
+-- "Adrian Tchaikovsky \u{00B7} Book 4 of Children of Time"
+local function about_line(book)
+    local parts = {}
+    if book.author and book.author ~= "" then parts[#parts + 1] = book.author end
+    local series = Suggest.series_text(book)
+    if series then parts[#parts + 1] = series end
+    return #parts > 0 and table.concat(parts, " \u{00B7} ") or nil
+end
+
+-- Reads the export the person chose for `expected` ("goodreads" or "storygraph"), says what is in it and how much of it is here, and keeps it
+-- as that service's list once they agree. `on_saved` runs after that (the screen to go on to); without it the menu is rebuilt.
+function Prefs.import_from(file, menu, expected, on_saved)
+    local handle = io.open(file, "rb")
+    if not handle then
+        UIManager:show(InfoMessage:new { text = _("That file could not be read.") })
+        return
+    end
+    local text = handle:read("*a")
+    handle:close()
+    local list, why, found = Wanted.from_csv(text, expected)
+    if not list then
+        local name = source_name(expected)
+        local said
+        if why == "other" then said = T(_("That is a %1 export, not a %2 one. Choose the %2 file, or import this one from %1."), source_name(found), name)
+        elseif why == "empty" then said = _("That file has no books in it.")
+        else said = T(_("That is not a %1 export. Afterword reads the CSV that %1 gives you under its export."), name) end
+        UIManager:show(InfoMessage:new { text = said })
+        return
+    end
+    if #list.books == 0 then
+        UIManager:show(InfoMessage:new { text = T(_("That %1 export has no books on its to-read shelf."), source_name(list.source)) })
+        return
+    end
+    local here = count_of((Wanted.match(list, library().books)))
+    UIManager:show(ConfirmBox:new {
+        text = T(_("%1: %2 on the want-to-read shelf.\n\n%3 are on this device and will be tagged and ranked higher. %4 are not.\n\nThis replaces only the %1 list."),
+            source_name(list.source), plural(#list.books, _("%1 book"), _("%1 books")), here, #list.books - here),
+        ok_text = _("Import"),
+        ok_callback = function()
+            Wanted.save(G_reader_settings, list, os.time())
+            if on_saved then on_saved() elseif menu then menu:rebuild() end
+        end,
+    })
+end
+
+-- Asks for the CSV file of `expected` on the device.
+function Prefs.import_file(menu, expected, on_saved)
+    local PathChooser = require("ui/widget/pathchooser")
+    UIManager:show(PathChooser:new {
+        title = T(_("Choose the %1 CSV"), source_name(expected)), path = G_reader_settings:readSetting("home_dir") or "/",
+        select_directory = false, select_file = true, detailed_file_info = false,
+        file_filter = function(name) return name:lower():match("%.csv$") ~= nil end,
+        onConfirm = function(file) Prefs.import_from(file, menu, expected, on_saved) end,
+    })
+end
+
+-- Every book of one row of the picks, in pages. spec: { title, order, load() -> books, on_book(book, again) (its sheet) }.
+local function books_screen(spec)
+    return { heading = spec.title, build = function(state)
+        local books = spec.load()
+        local sub = plural(#books, _("%1 book"), _("%1 books")) .. (spec.order and (" \u{00B7} " .. spec.order) or "")
+        local rows = { { kind = "note", text = sub, sticky = true } }
+        if #books == 0 then
+            rows[#rows + 1] = { kind = "message", lines = { { _("Nothing here"), 18, true } } }
+            return rows
+        end
+        for _i, book in ipairs(books) do
+            local about = {}
+            local author = tostring(book.authors or ""):match("[^\n]+")
+            if author and author ~= "" then about[#about + 1] = author end
+            local series = Suggest.series_text(book)
+            if series then about[#about + 1] = series end
+            local percent = tonumber(book.percent)
+            rows[#rows + 1] = { kind = "listing", text = book.title or "?", sub = #about > 0 and table.concat(about, " \u{00B7} ") or nil, cover = book.path,
+                listed = book.listed,
+                status = (percent and percent > 0 and string.format("%d%%", percent)) or book.note_line
+                    or (book.added and ago(book.added) and T(_("Added %1"), ago(book.added))) or nil,
+                on_tap = function() spec.on_book(book, function() state.menu:rebuild() end) end }
+                -- a hold does the same as a tap: one sheet with everything
+        end
+        rows[#rows + 1] = { kind = "spacer", rule = false, height = 20 }
+        return rows
+    end }
+end
+
+-- Browse the lists: a tab for All (merged, books you have first) and one for each list, with that list's own actions under it.
+local function browse_screen(initial)
+    return { heading = _("Want to read"), build = function(state)
+        local lib = library()
+        local lists = {}
+        for _i, list in ipairs(Wanted.lists(G_reader_settings)) do
+            if #list.books > 0 then lists[#lists + 1] = list end
+        end
+        local merged = Wanted.merged(G_reader_settings)
+        state.tab = state.tab or initial or "all"
+        local current
+        for _i, list in ipairs(lists) do if list.source == state.tab then current = list end end
+        if not current then state.tab = "all" end
+        local labels, keys = { T(_("All %1"), #merged.books) }, { "all" }
+        for _i, list in ipairs(lists) do
+            labels[#labels + 1] = T(_("%1 %2"), source_name(list.source), #list.books)
+            keys[#keys + 1] = list.source
+        end
+        local chosen = 1
+        for i, key in ipairs(keys) do if key == state.tab then chosen = i end end
+        local rows = {}
+        if #lists == 0 then
+            rows[#rows + 1] = { kind = "message", lines = { { _("No lists yet"), 18, true }, { _("Import one from Want to read in Preferences."), 13, false, GREY } } }
+            return rows
+        end
+        rows[#rows + 1] = { kind = "tabs", labels = labels, chosen = chosen, rule = false,
+            on_tap = function(x)
+                local widths, at = tab_widths(labels), s(22)
+                for i, width in ipairs(widths) do
+                    if x >= at and x < at + width then
+                        state.tab = keys[i]
+                        state.menu.page = 1
+                        state.menu:rebuild()
+                        return
+                    end
+                    at = at + width + s(TAB_GAP)
+                end
+            end }
+        if current then
+            local live = current.source == "hardcover" -- a list kept by asking a service: Sync now and Disconnect, not a file's Import again and Remove
+            rows[#rows + 1] = { kind = "pair", first = live and _("Sync now") or _("Import again"), second = live and _("Disconnect") or _("Remove this list"), rule = false,
+                on_tap = function(x, w)
+                    if x < w / 2 then
+                        if live then Prefs.sync_hardcover(state.menu) else Prefs.import_file(state.menu, current.source) end
+                    elseif live then
+                        Prefs.disconnect_hardcover(state, true)
+                    else
+                        UIManager:show(ConfirmBox:new {
+                            text = T(_("Remove the %1 list?\n\n%2. Books that are on no other list stop being tagged and ranked higher. Nothing is deleted from your library or your account."),
+                                source_name(current.source), plural(#current.books, _("%1 book"), _("%1 books"))),
+                            ok_text = _("Remove list"),
+                            ok_callback = function()
+                                Wanted.forget(G_reader_settings, current.source)
+                                state.tab = "all"
+                                if #Wanted.lists(G_reader_settings) == 0 then Prefs.pop() else state.menu:rebuild() end
+                            end,
+                        })
+                    end
+                end }
+        end
+        local books = current and current.books or merged.books
+        local owned = Wanted.match({ books = books }, lib.books)
+        local path_of = {}
+        for path, entry in pairs(owned) do path_of[entry] = path end
+        local here, rest = {}, {}
+        for _i, book in ipairs(books) do table.insert(path_of[book] and here or rest, book) end
+        local note = T(_("%1 on this device \u{00B7} %2 not"), #here, #rest)
+        if current then
+            local when = ago(current.imported)
+            if when then note = T(current.source == "hardcover" and _("Synced %1 \u{00B7} %2") or _("Imported %1 \u{00B7} %2"), when, note) end
+        end
+        rows[#rows + 1] = { kind = "note", text = note, rule = false }
+        for _i, group in ipairs({ here, rest }) do
+            for _j, book in ipairs(group) do
+                local path = path_of[book]
+                local marks = {}
+                for _k, source in ipairs(book.sources or { state.tab }) do marks[#marks + 1] = source_mark(source) end
+                rows[#rows + 1] = { kind = "listing", text = book.title, sub = about_line(book), cover = path, cover_file = (not path) and cover_file_of(book) or nil, marks = table.concat(marks, " "),
+                    status = path and _("On this device") or _("not on device"),
+                    on_tap = path and function()
+                        if Prefs.open_book then Prefs.open_book(path, { title = book.title, authors = book.author }) end
+                    end or nil }
+            end
+        end
+        if current then
+            rows[#rows + 1] = { kind = "note", rule = false,
+                text = live and _("Disconnecting forgets this list and removes the token from Afterword's settings file.")
+                    or T(_("Removing a list forgets it here only. Your %1 account is untouched."), source_name(current.source)) }
+        end
+        rows[#rows + 1] = { kind = "spacer", rule = false, height = 20 }
+        return rows
+    end }
+end
+
+-- Asks Hardcover for the want-to-read shelf and keeps it as its own list. Only when a token is in the sources file; says what happened.
+function Prefs.sync_hardcover(menu, forget_if_refused)
+    local token = Hardcover.read_token(Hardcover.path())
+    if not token then
+        UIManager:show(InfoMessage:new { text = Hardcover.explain("token") })
+        return
+    end
+    require("ui/network/manager"):runWhenOnline(function()
+        local busy = InfoMessage:new { text = _("Syncing with Hardcover\u{2026}") }
+        UIManager:show(busy)
+        UIManager:forceRePaint()
+        local ok, list, kind, detail = pcall(Hardcover.fetch_now, token)
+        if ok and list then pcall(Hardcover.fetch_covers_now, list) end -- the covers come with the shelf; one that fails is just an empty frame
+        UIManager:close(busy)
+        if not ok then list, kind, detail = nil, "network", "error" end
+        if not list then
+            if kind == "token" and forget_if_refused then Hardcover.forget(Hardcover.path()) end -- a token just pasted in that Hardcover refused is not kept
+            if menu then menu:rebuild() end
+            UIManager:show(InfoMessage:new { text = Hardcover.explain(kind, detail) })
+            return
+        end
+        Wanted.save(G_reader_settings, list, os.time())
+        if menu then menu:rebuild() end
+        local said = T(_("Synced %1 from Hardcover."), plural(#list.books, _("%1 book"), _("%1 books")))
+        if list.covers_unavailable then said = said .. "\n\n" .. _("Hardcover would not give the covers, so books you do not have show an empty frame.") end
+        UIManager:show(InfoMessage:new { text = said, timeout = list.covers_unavailable and 6 or 3 })
+    end)
+end
+
+-- Forgets the Hardcover list and the token. `state` is the screen's; `from_browse` is true on the list's own tab, which has nothing left to
+-- show once the last list is gone, so it closes.
+function Prefs.disconnect_hardcover(state, from_browse)
+    UIManager:show(ConfirmBox:new {
+        text = _("Disconnect Hardcover?\n\nThis forgets the list here and removes the token from Afterword's settings file. Your Hardcover account is untouched."),
+        ok_text = _("Disconnect"),
+        ok_callback = function()
+            Hardcover.forget(Hardcover.path())
+            pcall(Hardcover.forget_covers)
+            Wanted.forget(G_reader_settings, "hardcover")
+            state.tab = "all"
+            if from_browse and #Wanted.lists(G_reader_settings) == 0 then
+                Prefs.pop()
+            else
+                state.menu:rebuild()
+            end
+        end,
+    })
+end
+
+-- A field to paste the token into, hidden as it is typed. Saving it tries it at once, and a token Hardcover refuses is not kept.
+function Prefs.ask_token(state)
+    local InputDialog = require("ui/widget/inputdialog")
+    local dialog
+    dialog = InputDialog:new {
+        title = _("Hardcover token"), input = "", input_hint = _("Paste your token"), text_type = "password",
+        buttons = { {
+            { text = _("Cancel"), callback = function() UIManager:close(dialog) end },
+            { text = _("Save"), is_enter_default = true, callback = function()
+                local token = dialog:getInputText()
+                UIManager:close(dialog)
+                if not Hardcover.write_token(Hardcover.path(), token) then
+                    UIManager:show(InfoMessage:new { text = _("Nothing was saved. Paste the token and select Save.") })
+                    return
+                end
+                state.menu:rebuild()
+                Prefs.sync_hardcover(state.menu, true)
+            end },
+        } },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+local function hardcover_list()
+    for _i, list in ipairs(Wanted.lists(G_reader_settings)) do
+        if list.source == "hardcover" then return list end
+    end
+end
+
+-- Hardcover: how to connect it while there is no token, and what it is doing once there is one.
+local function hardcover_screen()
+    return { heading = _("Hardcover"), build = function(state)
+        local token = Hardcover.read_token(Hardcover.path())
+        local rows = { { kind = "note", text = token and _("Connected") or _("Not connected yet") } }
+        if not token then
+            for _i, line in ipairs({
+                _("Hardcover can share your want-to-read shelf with Afterword."),
+                _("1. On hardcover.app/account/api, choose New API Key."),
+                _("2. Under Permissions, select read:library, read:catalog and read:me:content."),
+                _("3. Create the key, copy it (it is shown once) and paste it here."),
+            }) do rows[#rows + 1] = { kind = "note", text = line, height = 36, rule = false } end
+            rows[#rows + 1] = { kind = "filter", text = _("Paste your token\u{2026}"), on_tap = function() Prefs.ask_token(state) end }
+            rows[#rows + 1] = { kind = "note", text = _("It is kept on this device, never shown, and sent only to Hardcover."), height = 36, rule = false }
+        else
+            local list = hardcover_list()
+            local when = list and ago(list.imported)
+            rows[#rows + 1] = { kind = "note", rule = false, text = list
+                and (plural(#list.books, _("%1 book"), _("%1 books")) .. _(" on your want-to-read shelf") .. (when and (" \u{00B7} " .. T(_("synced %1"), when)) or ""))
+                or _("Not synced yet.") }
+            rows[#rows + 1] = { kind = "button", text = _("Sync now"), on_tap = function() Prefs.sync_hardcover(state.menu) end }
+            if list then rows[#rows + 1] = { kind = "button", text = _("Browse the list"), on_tap = function() Prefs.push(browse_screen("hardcover")) end } end
+            rows[#rows + 1] = { kind = "button", text = _("Change token\u{2026}"), on_tap = function() Prefs.ask_token(state) end }
+            rows[#rows + 1] = { kind = "button", text = _("Disconnect"), on_tap = function() Prefs.disconnect_hardcover(state) end }
+        end
+        rows[#rows + 1] = { kind = "spacer", rule = false, height = 20 }
+        return rows
+    end }
+end
+
+-- Goodreads and StoryGraph before there is a list: how to get the export, and the file to choose.
+local EXPORT_STEPS = {
+    goodreads = {
+        _("1. On goodreads.com, open My Books, then Import and export."),
+        _("2. Choose Export Library and download the CSV file."),
+        _("3. Copy it to this device, then choose it below."),
+    },
+    storygraph = {
+        _("1. On app.thestorygraph.com, open your profile, then Manage Account."),
+        _("2. Choose Export StoryGraph Library and download the CSV file."),
+        _("3. Copy it to this device, then choose it below."),
+    },
+}
+local function service_screen(source)
+    return { heading = source_name(source), build = function(state)
+        local rows = { { kind = "note", text = _("Not imported yet") } }
+        for _i, line in ipairs(EXPORT_STEPS[source]) do rows[#rows + 1] = { kind = "note", text = line, height = 36, rule = false } end
+        rows[#rows + 1] = { kind = "note", text = _("Only the to-read shelf is used. The rest of the file is ignored."), height = 36, rule = false }
+        rows[#rows + 1] = { kind = "button", text = T(_("Choose the %1 CSV\u{2026}"), source_name(source)),
+            on_tap = function()
+                Prefs.import_file(state.menu, source, function() Prefs.pop(); Prefs.push(browse_screen(source)) end) -- the list is the next screen
+            end }
+        rows[#rows + 1] = { kind = "spacer", rule = false, height = 20 }
+        return rows
+    end }
+end
+
+-- The three services Afterword reads a list from, each with where it stands, and the two switches.
+local function wanted_screen()
+    return { heading = _("Want to read"), build = function(state)
+        local lib = library()
+        local rows = { { kind = "note", text = _("Books you mean to read, from Hardcover, Goodreads or StoryGraph.") } }
+        local saved = {}
+        for _i, list in ipairs(Wanted.lists(G_reader_settings)) do saved[list.source] = list end
+        local connected = Hardcover.read_token(Hardcover.path()) ~= nil
+        for _i, source in ipairs({ "hardcover", "goodreads", "storygraph" }) do
+            local list = saved[source]
+            local sub, action, on_tap
+            if list then
+                local here = count_of((Wanted.match({ books = list.books }, lib.books)))
+                local when = ago(list.imported)
+                sub = plural(#list.books, _("%1 book"), _("%1 books")) .. (when and (" \u{00B7} " .. T(source == "hardcover" and _("synced %1") or _("imported %1"), when)) or "")
+                    .. " \u{00B7} " .. T(_("%1 on this device"), here)
+                action, on_tap = _("Open"), function() Prefs.push(browse_screen(source)) end
+            elseif source == "hardcover" then
+                sub = connected and _("Connected \u{00B7} not synced yet") or _("Sync your shelf with an API key")
+                action, on_tap = connected and _("Open") or _("Connect"), function() Prefs.push(hardcover_screen()) end
+            else
+                sub = _("Import your to-read shelf from a CSV export")
+                action, on_tap = _("Import"), function() Prefs.push(service_screen(source)) end
+            end
+            rows[#rows + 1] = { kind = "summary", text = source_name(source), sub = sub, count = action, on_tap = on_tap }
+        end
+        local boost, show = Wanted.boost(G_reader_settings), Wanted.show_unowned(G_reader_settings)
+        rows[#rows + 1] = { kind = "toggle", height = 72, text = _("Rank books on my lists higher"), sub = _("Books you have that are on a list come first in the picks"), on = boost,
+            on_tap = function() Wanted.set_boost(G_reader_settings, not boost); state.menu:rebuild() end }
+        rows[#rows + 1] = { kind = "toggle", height = 72, text = _("Show books I don't own"), sub = _("A Want to read row in the picks, up to 3 books"), on = show,
+            on_tap = function() Wanted.set_show_unowned(G_reader_settings, not show); state.menu:rebuild() end }
+        rows[#rows + 1] = { kind = "spacer", rule = false, height = 20 }
+        return rows
+    end }
+end
+
 local function overview_screen()
     return { heading = _("Preferences"), build = function(state)
         local ex, lib = exclusions(), library()
@@ -697,18 +1150,21 @@ local function overview_screen()
         rows[#rows + 1] = { kind = "summary", text = _("Collections"), count = skipped > 0 and T(_("%1 skipped"), skipped) or "",
             sub = skipped > 0 and names("collection") or nil, on_tap = open(collections_screen()) }
         rows[#rows + 1] = { kind = "plain", text = _("Suggest from"), value = chosen or _("None"), on_tap = open(collections_screen()) }
+        local lists = Wanted.lists(G_reader_settings)
+        rows[#rows + 1] = { kind = "plain", text = _("Want to read"), value = #lists > 0 and plural(#lists, _("%1 list"), _("%1 lists")) or _("None"), on_tap = open(wanted_screen()) }
         if total > 0 then rows[#rows + 1] = { kind = "hint", text = _("Press and hold any book in the list to hide it") } end
         return rows
     end }
 end
 
 -- The screens by name, and the one on top: for a test driver to open one directly and look at it.
-Prefs.screens = { hidden = hidden_screen, rows = rows_screen, collections = collections_screen, overview = overview_screen }
+Prefs.screens = { hidden = hidden_screen, rows = rows_screen, collections = collections_screen, overview = overview_screen, wanted = wanted_screen, browse = browse_screen, hardcover = hardcover_screen, service = service_screen, books = books_screen }
 function Prefs.top() return stack[#stack] end
 
 -- Opens the Preferences. `on_done` runs when the last screen is closed (the list behind it can show what changed).
-function Prefs.show(on_done)
+function Prefs.show(on_done, open_book)
     if stack[1] then return end -- already open
+    Prefs.open_book = open_book -- opens a book of a list you are browsing: closes these screens and the list behind them
     Prefs.push(overview_screen(), on_done)
 end
 

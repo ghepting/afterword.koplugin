@@ -14,6 +14,7 @@ local Blitbuffer = require("ffi/blitbuffer")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local Device = require("device")
 local Font = require("ui/font")
+local IconWidget = require("ui/widget/iconwidget")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
@@ -65,8 +66,43 @@ local function dims(width)
     return d
 end
 
+-- Where each column of a row of lists sits, and how wide: a column is a third of the row, or wider (`entry.spans`, in thirds) when the
+-- row has fewer than three, so it is never left short with a blank where the rest should be.
+local function column_boxes(entry, d)
+    local boxes, x = {}, 0
+    for i = 1, #entry.columns do
+        local span = entry.spans and entry.spans[i] or 1
+        local w = math.floor(span * d.col_w + (span - 1) * d.col_gap)
+        boxes[i] = { x = x, w = w }
+        x = x + w + d.col_gap
+    end
+    return boxes
+end
+
+-- The sizes for a column that is not one third wide: the same, with the room for the text that its width gives.
+local function column_dims(box, d)
+    if box.w == d.col_w then return d end
+    return setmetatable({ col_w = box.w, text_w = d.text_w + (box.w - d.col_w) }, { __index = d })
+end
+
 -- The cover of a book, in a box about w by h: the picture from KOReader's cache, or a plain box with the title when it has none.
-local function cover(path, title, w, h)
+local function cover(path, title, w, h, file)
+    if not path then -- a book of a want-to-read list that is not on the device: its cover when Hardcover's was fetched, else an empty frame
+        local image
+        -- Hardcover's covers are about 1500x2200: decoded whole they overflow KOReader's image cache, so decode at the size shown.
+        if file then
+            pcall(function()
+                local bb = require("ui/renderimage"):renderImageFile(file, false, w, h)
+                if bb then image = ImageWidget:new { image = bb, width = w, height = h, scale_factor = 0 } end
+            end)
+        end
+        if image then return FrameContainer:new { bordersize = Size.border.thin, padding = 0, margin = 0, image } end
+        return FrameContainer:new {
+            background = Blitbuffer.COLOR_WHITE, bordersize = Size.border.thin, padding = 0, margin = 0,
+            CenterContainer:new { dimen = Geom:new { w = w, h = h },
+                TextWidget:new { text = "+", face = Font:getFace("tfont", 22), fgcolor = Blitbuffer.COLOR_GRAY_4 } },
+        }
+    end
     local image
     pcall(function()
         local BIM = require("bookinfomanager")
@@ -160,12 +196,33 @@ local function heading(text, d, width)
     return TextWidget:new { text = text, face = d.f_heading, bold = true, max_width = width, truncate_with_ellipsis = true }
 end
 
+-- How many books a column's group has beyond the ones shown, when it has a screen of its own for them (`more`); nil when all are shown.
+-- The group may be spread over several columns of the row (a lone group across it).
+local function more_count(entry, column)
+    if not column.more then return nil end
+    local shown = 0
+    for _i, c in ipairs(entry.columns) do
+        if c.group == column.group then shown = shown + #c.books end
+    end
+    local total = tonumber(column.total) or shown
+    return total > shown and total or nil
+end
+
+-- A column's heading, with a badge at its right edge giving the number of books in all (a tap opens them), when there are more than shown.
+local function column_heading(entry, column, d, width)
+    local count = more_count(entry, column)
+    if not count then return heading(column.heading, d, width) end
+    local badge_w = badge(tostring(count) .. " \u{203A}", 10, true)
+    local name = heading(column.heading, d, width - badge_w:getSize().w - s(8))
+    return HorizontalGroup:new { align = "center", name, HorizontalSpan:new { width = math.max(s(4), width - name:getSize().w - badge_w:getSize().w) }, badge_w }
+end
+
 -- A pick: the cover on the left, then the title, author, series, why it was picked, and a Start button at the bottom. What does not fit
 -- beside the cover is left out, the least important first.
 function PickRow:buildCard(card)
     local d = self.d
     local book = card.book
-    local image = cover(book.path, book.title, d.pick_w, d.pick_h)
+    local image = cover(book.path, book.title, d.pick_w, d.pick_h, book.cover_file)
     local text_w = d.card_w - image:getSize().w - d.thumb_gap - s(18) -- and a margin on the right, so a button is not nearer the next cover than its own
     local btn = button(card.button or _("Start reading"), card.solid)
     local room = d.pick_h - btn:getSize().h - s(6)
@@ -175,7 +232,15 @@ function PickRow:buildCard(card)
         local author = authors_of(book)
         if author ~= "" then list[#list + 1] = { TextWidget:new { text = author, face = face(13), max_width = text_w, truncate_with_ellipsis = true }, s(2) } end
         local series = with_series and Suggest.series_text(book)
-        if series then list[#list + 1] = { TextWidget:new { text = series, face = face(11), fgcolor = GREY, max_width = text_w, truncate_with_ellipsis = true }, s(2) } end
+        local tag = book.listed and not book.listed_pick and bookmark(s(15)) -- on your want-to-read list (a pick made for it says so itself)
+        if series then
+            local room = tag and (text_w - tag:getSize().w - s(8)) or text_w
+            local line = TextWidget:new { text = series, face = face(11), fgcolor = GREY, max_width = room, truncate_with_ellipsis = true }
+            if tag then line = HorizontalGroup:new { align = "center", line, HorizontalSpan:new { width = s(8) }, tag } end
+            list[#list + 1] = { line, s(2) }
+        elseif tag then
+            list[#list + 1] = { tag, s(2) }
+        end
         local gap = Suggest.gap_text(book)
         if gap then list[#list + 1] = { badge(gap, 11), s(5) } end
         if why_lines > 0 and card.why and card.why ~= "" then list[#list + 1] = { capped_text(card.why, face(12), text_w, why_lines), s(6) } end
@@ -195,6 +260,8 @@ function PickRow:buildCard(card)
     end
     col[#col + 1] = VerticalSpan:new { width = math.max(s(6), d.pick_h - used - btn:getSize().h) }
     col[#col + 1] = btn
+    -- where the button is, from the card's top left: a tap on it opens the book at once, a tap elsewhere on the card asks first
+    card.zone = { x = image:getSize().w + d.thumb_gap, y = d.head_h + d.pick_h - btn:getSize().h - s(6), w = btn:getSize().w + s(6), h = btn:getSize().h + s(12) }
     return VerticalGroup:new {
         align = "left",
         heading(card.heading, d, d.card_w),
@@ -214,6 +281,11 @@ function PickRow:buildPicks()
     return row
 end
 
+-- A small bookmark: this book is on one of your want-to-read lists (whichever service it came from).
+local function bookmark(size)
+    return IconWidget:new { icon = "bookmark", width = size, height = size, alpha = true }
+end
+
 -- What a list's text under a book is made of, top to bottom: the title (two lines at most), the author, a grey line, a thin bar.
 local function list_text(book, progress, d)
     local col = VerticalGroup:new { align = "left" }
@@ -223,15 +295,30 @@ local function list_text(book, progress, d)
     local gap = Suggest.gap_short(book)
     local meta = shelf_meta(book, false) -- the percentage is not here: it goes by the bar
     -- the badge goes on the line of "Book 8" (a book that skips ahead has a number), so it costs the row no height
-    local meta_widget = meta and TextWidget:new { text = meta, face = d.f_meta, fgcolor = Blitbuffer.COLOR_GRAY_4, max_width = d.text_w, truncate_with_ellipsis = true }
-    if gap then
-        local pill = badge(gap, 10, true)
+    local mark = book.listed and bookmark(s(14)) -- on your want-to-read list; it leads the line
+    local lead_w = mark and (mark:getSize().w + s(5)) or 0
+    local meta_widget = meta and TextWidget:new { text = meta, face = d.f_meta, fgcolor = Blitbuffer.COLOR_GRAY_4, max_width = d.text_w - lead_w, truncate_with_ellipsis = true }
+    local pills = {}
+    if gap then table.insert(pills, 1, badge(gap, 10, true)) end
+    local function pills_width(list)
+        local w = 0
+        for _i, p in ipairs(list) do w = w + p:getSize().w + s(6) end
+        return w - s(6)
+    end
+    if #pills > 0 or mark then
         local line = HorizontalGroup:new { align = "center" }
-        if meta_widget and meta_widget:getSize().w + s(6) + pill:getSize().w <= d.text_w then
-            line[#line + 1] = meta_widget
-            line[#line + 1] = HorizontalSpan:new { width = s(6) }
+        if mark then
+            line[#line + 1] = mark
+            line[#line + 1] = HorizontalSpan:new { width = s(5) }
         end
-        line[#line + 1] = pill
+        if meta_widget and (#pills == 0 or meta_widget:getSize().w + s(6) + pills_width(pills) + lead_w <= d.text_w) then
+            line[#line + 1] = meta_widget
+            if #pills > 0 then line[#line + 1] = HorizontalSpan:new { width = s(6) } end
+        end
+        for i, p in ipairs(pills) do
+            line[#line + 1] = p
+            if i < #pills then line[#line + 1] = HorizontalSpan:new { width = s(6) } end
+        end
         col[#col + 1] = line
     elseif meta_widget then
         col[#col + 1] = meta_widget
@@ -255,16 +342,18 @@ end
 
 function PickRow:buildLists()
     local d, entry = self.d, self.entry
+    local boxes = column_boxes(entry, d)
     local row = HorizontalGroup:new { align = "top", HorizontalSpan:new { width = d.pad } }
     for i, column in ipairs(entry.columns) do
+        local dd = column_dims(boxes[i], d)
         local col = VerticalGroup:new { align = "left" }
-        col[#col + 1] = heading(column.heading, d, d.col_w)
+        col[#col + 1] = column_heading(entry, column, d, boxes[i].w)
         col[#col + 1] = VerticalSpan:new { width = s(8) }
         for j, book in ipairs(column.books) do
-            local text = list_text(book, column.progress, d)
+            local text = list_text(book, column.progress, dd)
             local line = HorizontalGroup:new {
                 align = "top",
-                cover(book.path, book.title, d.thumb_w, d.thumb_h),
+                cover(book.path, book.title, d.thumb_w, d.thumb_h, book.cover_file),
                 HorizontalSpan:new { width = d.thumb_gap },
                 text,
             }
@@ -286,7 +375,10 @@ function PickRow:bookAt(ges)
         local card = entry.cards[math.floor(x / (d.card_w + d.col_gap)) + 1]
         return card and card.book, card
     end
-    local column = entry.columns[math.floor(x / (d.col_w + d.col_gap)) + 1]
+    local column
+    for i, box in ipairs(column_boxes(entry, d)) do
+        if x >= box.x and x < box.x + box.w + d.col_gap then column = entry.columns[i]; break end
+    end
     local y = ges.pos.y - self.dimen.y - (entry.lead and d.lead_h or entry.at_top and 0 or d.section_gap) - d.head_h
     if not column or y < 0 then return nil, column end
     for k, h in ipairs(entry.row_hs) do
@@ -296,9 +388,42 @@ function PickRow:bookAt(ges)
     return nil, column
 end
 
+-- The column whose heading is under a touch, when it has a screen of its own ("All ›").
+function PickRow:headingAt(ges)
+    local entry, d = self.entry, self.d
+    if entry.kind ~= "lists" then return nil end
+    local x = ges.pos.x - self.dimen.x - d.pad
+    local y = ges.pos.y - self.dimen.y - (entry.lead and d.lead_h or entry.at_top and 0 or d.section_gap)
+    if x < 0 or y < 0 or y >= d.head_h then return nil end
+    for i, box in ipairs(column_boxes(entry, d)) do
+        local column = entry.columns[i]
+        if x >= box.x and x < box.x + box.w + d.col_gap then return more_count(entry, column) and column or nil end
+    end
+    return nil
+end
+
+-- Is a touch on a pick's own Start button?
+function PickRow:onButton(ges)
+    local entry, d = self.entry, self.d
+    if entry.kind ~= "picks" then return false end
+    local x = ges.pos.x - self.dimen.x - d.pad
+    local i = math.floor(x / (d.card_w + d.col_gap))
+    local card = entry.cards[i + 1]
+    if not card or not card.zone then return false end
+    local zx = x - i * (d.card_w + d.col_gap)
+    local zy = ges.pos.y - self.dimen.y - (entry.lead and d.lead_h or entry.at_top and 0 or d.section_gap)
+    local z = card.zone
+    return zx >= z.x and zx < z.x + z.w and zy >= z.y and zy < z.y + z.h
+end
+
 function PickRow:onTapSelect(arg, ges)
-    local book = self:bookAt(ges)
-    if book then self.menu.on_open(book) end
+    local book, where = self:bookAt(ges)
+    if book then
+        self.menu.on_open(book, self:onButton(ges), where)
+    else
+        local column = self:headingAt(ges)
+        if column and self.menu.on_all then self.menu.on_all(column) end
+    end
     return true
 end
 
@@ -344,10 +469,12 @@ function PickMenu:layout(avail)
     for _i, item in ipairs(self.item_table) do
         if item.kind == "lists" then
             item.row_hs_all = {}
-            for _j, column in ipairs(item.columns) do
+            local boxes = column_boxes(item, d)
+            for j, column in ipairs(item.columns) do
                 column.all = column.all or column.books
+                local dd = column_dims(boxes[j], d)
                 for k, book in ipairs(column.all) do
-                    local text = list_text(book, column.progress, d)
+                    local text = list_text(book, column.progress, dd)
                     item.row_hs_all[k] = math.max(item.row_hs_all[k] or d.thumb_h, text:getSize().h)
                     text:free()
                 end
@@ -355,37 +482,41 @@ function PickMenu:layout(avail)
         end
     end
     -- how many rows a list may have: the picks above need a cover worth looking at, so on a short (landscape) screen the lists are shorter
-    local pick_min = s(140)
+    local pick_min = math.floor((math.floor(d.card_w * 0.5 * 1.5) - s(12)) * 0.87) -- the picks keep their full size; the lists grow with what is left
     local blocks = 0 -- how many rows of lists share the screen: each needs a heading and a gap, and its rows come out of the same space
     for _i, item in ipairs(self.item_table) do
         if item.kind == "lists" then blocks = blocks + 1 end
     end
     blocks = math.max(blocks, 1)
-    local budget = avail - lead - (blocks + 1) * (d.section_gap + d.head_h) - pick_min - s(6) + blocks * d.row_gap
-    local most = 0
+    local budget = avail - lead - (blocks + 1) * (d.section_gap + d.head_h) - pick_min - s(16) + blocks * d.row_gap
+    -- Each row of lists takes as many rows of books as the room allows (one at least): they all start at one, then one more at a time, in
+    -- turn, while there is room for it, so the page is full and the rows are about as long as each other.
+    local lists = {}
     for _i, item in ipairs(self.item_table) do
-        if item.kind == "lists" then most = math.max(most, #item.row_hs_all) end
+        if item.kind == "lists" then lists[#lists + 1] = item end
     end
-    local rows = 0 -- as many rows as the room allows, each list counting its own rows' heights; two at least
-    for n = 1, most do
-        local used = 0
-        for _i, item in ipairs(self.item_table) do
-            if item.kind == "lists" then
-                for k = 1, math.min(n, #item.row_hs_all) do used = used + item.row_hs_all[k] + d.row_gap end
+    local take, used = {}, 0
+    for _i, item in ipairs(lists) do
+        take[item] = math.min(1, #item.row_hs_all)
+        for k = 1, take[item] do used = used + item.row_hs_all[k] + d.row_gap end
+    end
+    local grew = true
+    while grew do
+        grew = false
+        for _i, item in ipairs(lists) do
+            local k = take[item] + 1
+            if k <= #item.row_hs_all and used + item.row_hs_all[k] + d.row_gap <= budget then
+                take[item], used, grew = k, used + item.row_hs_all[k] + d.row_gap, true
             end
         end
-        if used > budget then break end
-        rows = n
     end
-    rows = math.max(2, rows)
-    local first_lists
     for i, item in ipairs(self.item_table) do
         item.at_top = i == 1
         if item.kind == "lists" then
             local count = 0
             for _j, column in ipairs(item.columns) do
                 column.books = {}
-                for k = 1, math.min(rows, #column.all) do column.books[k] = column.all[k] end
+                for k = 1, math.min(take[item], #column.all) do column.books[k] = column.all[k] end
                 count = math.max(count, #column.books)
             end
             item.row_hs = {}
@@ -395,19 +526,22 @@ function PickMenu:layout(avail)
                 body = body + item.row_hs[k] + d.row_gap
             end
             item.body_h = body
-            first_lists = first_lists or item
         end
     end
-    -- the picks: as tall as is left after one row of lists on the same screen, and no wider than a pick's card has room for
-    local fixed = first_lists and (d.section_gap + first_lists.body_h) or 0
-    local want = avail - lead - fixed - d.section_gap - d.head_h - s(6)
-    d.pick_h = math.floor(math.max(s(96), math.min(want, math.floor(d.card_w * 0.5 * 1.5)) - s(12)) * 0.87)
+    -- the picks: as tall as is left after the lists, and no wider than a pick's card has room for
+    local fixed = 0
+    for _i, item in ipairs(lists) do fixed = fixed + d.section_gap + item.body_h end
+    local want = avail - lead - fixed - d.head_h - s(16)
+    d.pick_h = math.floor(math.max(s(96), math.min(want, math.floor(d.card_w * 0.5 * 1.5) - s(12))) * 0.87)
     d.pick_w = math.floor(d.pick_h / 1.5)
-    -- when the whole list fits with room to spare, the space goes between the picks and the lists, not as a hole at the bottom
-    if #self.item_table <= 2 and first_lists then
-        local spare = avail - lead - (d.head_h + d.pick_h) - (d.section_gap + first_lists.body_h)
-        if spare > 0 then d.section_gap = d.section_gap + math.min(spare, s(36)) end
+    -- when the whole list fits with room to spare, a little of it goes between its parts (and a margin stays at the bottom)
+    local total = lead
+    for i, item in ipairs(self.item_table) do
+        if item.kind == "picks" then total = total + d.head_h + d.pick_h else total = total + (i == 1 and 0 or d.section_gap) + item.body_h end
     end
+    local gaps = #self.item_table - 1
+    local spare = avail - s(16) - total -- a margin stays under the last row
+    if spare > 0 and gaps > 0 then d.section_gap = d.section_gap + math.min(math.floor(spare / gaps), s(16)) end
     local function height(item)
         local top = item.lead and d.lead_h or item.at_top and 0 or d.section_gap
         if item.kind == "picks" then return top + d.head_h + d.pick_h end
@@ -475,6 +609,6 @@ function PickMenu:updateItems(select_number, no_recalculate_dimen)
 end
 
 -- What other screens of the plugin (prefs.lua) share with this one: its covers, its fonts and its scale.
-PickMenu.helpers = { cover = cover, face = face, s = s, GREY = GREY, line_height = line_height }
+PickMenu.helpers = { cover = cover, face = face, s = s, GREY = GREY, line_height = line_height, button = button }
 
 return PickMenu
