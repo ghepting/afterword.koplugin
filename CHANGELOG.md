@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/ghepting/afterword.koplugin/compare/v0.9.0...v0.10.0) (2026-11-29)
+
+
+### Features
+
+* show any number of collections in one From your collections row ([#25](https://github.com/ghepting/afterword.koplugin/issues/25)) ([8567f0e](https://github.com/ghepting/afterword.koplugin/commit/8567f0ed9228625c3e4761c9981f7a000f02a852))
+* want-to-read lists from Goodreads, StoryGraph and Hardcover ([#23](https://github.com/ghepting/afterword.koplugin/issues/23)) ([561ce06](https://github.com/ghepting/afterword.koplugin/commit/561ce065cd0b510e62e27eb0464c5a6f7f1a2cb2))
+
+
+### Bug Fixes
+
+* keep the Want to read section when books I don't own is off; fix a crash on a pick that is on a list ([#26](https://github.com/ghepting/afterword.koplugin/issues/26)) ([2157982](https://github.com/ghepting/afterword.koplugin/commit/2157982835b5be767e4e68fddb2903b0c4b0c2d8))
+
 ## [0.9.0](https://github.com/ghepting/afterword.koplugin/compare/v0.8.0...v0.9.0) (2026-11-27)
 
 
