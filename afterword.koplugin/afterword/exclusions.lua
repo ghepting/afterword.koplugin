@@ -8,7 +8,6 @@ local KEYS = {
     author = "afterword_hidden_authors",         -- { [name] = true }
     series = "afterword_hidden_series",          -- { [name] = true }
     group = "afterword_hidden_groups",           -- { [group name] = true }: whole rows of the list
-    collection = "afterword_skipped_collections", -- { [collection name] = true }: nothing in them is suggested
     snooze = "afterword_snoozed",                -- { [path] = time it comes back }
 }
 Exclusions.DAY = 24 * 60 * 60
@@ -60,14 +59,11 @@ function Exclusions:live_snoozes(now)
     return live
 end
 
--- Everything that keeps a book out by its path: hidden, snoozed, or in a skipped collection (`collection_paths(name)` -> list).
-function Exclusions:hidden_paths(now, collection_paths)
+-- Everything that keeps a book out by its path: hidden or snoozed.
+function Exclusions:hidden_paths(now)
     local set = {}
     for path in pairs(self:get("book")) do set[path] = true end
     for path in pairs(self:live_snoozes(now)) do set[path] = true end
-    for name in pairs(self:get("collection")) do
-        for _i, path in ipairs(collection_paths and collection_paths(name) or {}) do set[path] = true end
-    end
     return set
 end
 

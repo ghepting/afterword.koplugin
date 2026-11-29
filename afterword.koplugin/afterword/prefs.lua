@@ -1,6 +1,6 @@
 -- The Preferences screens: everything the person told Afterword not to suggest, in one place. An overview (a row per kind, however much is
--- in it) opens a screen per kind: books, snoozed books, authors and series (to select and bring back, or to add), the rows of the list
--- (switches) and the collections (Normal, Suggest from, Skip). They are KOReader's Menu again, as picklist.lua is, with rows of their own,
+-- in it) opens a screen per kind: books, snoozed books, authors and series (to select and bring back, or to add), the sections of the list
+-- (switches) and the collections (switches). They are KOReader's Menu again, as picklist.lua is, with rows of their own,
 -- the plugin's header (a back arrow below the first screen) and ShelfSpace's way of selecting: a checkbox on every row, a Select all line, and
 -- a bar that floats at the bottom with the count and what to do.
 local Blitbuffer = require("ffi/blitbuffer")
@@ -40,15 +40,15 @@ local Screen = Device.screen
 local H = PickMenu.helpers
 local s, face = H.s, H.face
 local WHITE, BLACK, GREY = Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_BLACK, H.GREY
-local COLLECTION = "afterword_collection"
+local Collections = require("afterword/collections")
 
 local Prefs = {}
 
--- The rows of the list a person can hide, in the order they are shown, with the name each is known by in suggest.lua.
+-- The sections of the list a person can switch off, in the order they are shown, with the name each is known by in suggest.lua.
 Prefs.ROWS = {
     { "next_in_series", _("Next in the series") }, { "picked_for_you", _("Picked for you") },
     { "something_different", _("Something different") }, { "started", _("Keep reading") },
-    { "more_by_author", _("More by this author") }, { "collection", _("From your collection") },
+    { "more_by_author", _("More by this author") }, { "collection", _("From your collections") },
     { "recently_added", _("Recently added") }, { "on_hold", _("On hold") }, { "want_to_read", _("Want to read") },
 }
 
@@ -105,24 +105,16 @@ local function checkbox(state)
     return FrameContainer:new { background = state == "off" and WHITE or Header.accent(), bordersize = Size.border.default, radius = s(5), padding = 0, margin = 0, inner }
 end
 
+-- A switch like the usual ones: a filled track and a white knob, at the right on a dark track when on, at the left on a light grey one when off.
+-- Dark against light, so it reads the same on a screen with no colour.
 local function switch(on)
-    local w, h, k = s(56), s(30), s(24)
-    local knob = FrameContainer:new { background = on and WHITE or BLACK, bordersize = 0, radius = math.floor(k / 2), padding = 0, margin = 0, box(k, k) }
-    local track = FrameContainer:new { background = on and Header.accent() or WHITE, bordersize = Size.border.default, radius = math.floor(h / 2),
-        padding = 0, margin = 0, bordercolor = BLACK,
-        HorizontalGroup:new { align = "center", HorizontalSpan:new { width = on and (w - k - s(6)) or s(2) }, knob, HorizontalSpan:new { width = on and s(2) or (w - k - s(6)) } } }
+    local w, h, k = s(56), s(28), s(20)
+    local m = math.floor((h - k) / 2) -- the same gap above, below and beside the knob
+    local knob = FrameContainer:new { background = WHITE, bordersize = 0, radius = math.floor(k / 2), padding = 0, margin = 0, box(k, k) }
+    local track = FrameContainer:new { background = on and Header.accent() or Blitbuffer.COLOR_GRAY, bordersize = 0, radius = math.floor(h / 2), padding = 0, margin = 0,
+        LeftContainer:new { dimen = Geom:new { w = w, h = h }, -- the track has a height of its own: the knob is centred in it
+            HorizontalGroup:new { align = "center", HorizontalSpan:new { width = on and (w - k - m) or m }, knob } } }
     return CenterContainer:new { dimen = Geom:new { w = w + s(4), h = h + s(4) }, track }
-end
-
-local function segmented(labels, chosen, widths)
-    local row = HorizontalGroup:new {}
-    for i, label in ipairs(labels) do
-        local on = i == chosen
-        row[#row + 1] = FrameContainer:new { background = on and Header.accent() or WHITE, bordersize = Size.border.thin, radius = 0, padding = 0, margin = 0,
-            CenterContainer:new { dimen = Geom:new { w = widths[i], h = s(36) },
-                TextWidget:new { text = label, face = face(12), bold = on, fgcolor = on and WHITE or BLACK } } }
-    end
-    return row
 end
 
 local function pill_button(label, solid)
@@ -152,7 +144,7 @@ end
 
 local HEIGHT = {
     lead = 74, summary = 74, strip = 120, heading = 54, filter = 64, selectall = 54, item = 66, cover_item = 84, toggle = 62,
-    segment = 88, message = 250, plain = 62, button = 66, spacer = 80, hint = 44,
+    message = 250, plain = 62, button = 66, spacer = 80, hint = 44,
     tabs = 64, listing = 76, pair = 76, note = 44,
 }
 
@@ -234,12 +226,6 @@ local function build(entry, w, state)
         local col = VerticalGroup:new { align = "left", text(entry.text, 16, true, BLACK, inner - s(90)) }
         if entry.sub then col[#col + 1] = text(entry.sub, 12, false, GREY, inner - s(90)) end
         return over(LeftContainer:new { dimen = Geom:new { w = w, h = h }, left(col) }, right_of(switch(entry.on), h))
-    elseif k == "segment" then
-        local widths = { s(66), s(100), s(52) }
-        local col = VerticalGroup:new { align = "left", text(entry.text, 16, true, BLACK, w - 2 * pad - s(230)) }
-        if entry.sub then col[#col + 1] = text(entry.sub, 12, false, GREY, w - 2 * pad - s(230)) end
-        return over(LeftContainer:new { dimen = Geom:new { w = w, h = h }, left(col) },
-            right_of(segmented({ _("Normal"), _("Suggest from"), _("Skip") }, entry.chosen, widths), h))
     elseif k == "plain" then
         local value = HorizontalGroup:new { align = "center", text(entry.value or "", 15), HorizontalSpan:new { width = s(8) },
             TextWidget:new { text = "\u{203A}", face = Font:getFace("tfont", 24), fgcolor = Blitbuffer.COLOR_GRAY_4 } }
@@ -664,54 +650,50 @@ function Prefs.ask_filter(state, done)
     dialog:onShowKeyboard()
 end
 
+local function collection_names()
+    local names = {}
+    pcall(function() for name in pairs(require("readcollection").coll or {}) do names[#names + 1] = name end end)
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
+    return names
+end
+
 local function rows_screen()
-    return { heading = _("Rows of the list"), build = function(state)
+    return { heading = _("Sections"), build = function(state)
         local ex = exclusions()
-        local rows = { { kind = "lead", text = _("Rows to show"), sub = _("Switch off a row you never want in the list."), height = 66 } }
+        local rows = { { kind = "note", text = _("Choose which sections appear in What to read next.") } }
         for _i, row in ipairs(Prefs.ROWS) do
             local hidden = ex:has("group", row[1])
-            rows[#rows + 1] = { kind = "toggle", text = row[2], on = not hidden,
+            local entry = { kind = "toggle", text = row[2], on = not hidden,
                 on_tap = function()
                     if hidden then ex:remove("group", row[1]) else ex:add("group", row[1]) end
                     state.menu:rebuild()
                 end }
+            rows[#rows + 1] = entry
         end
         rows[#rows + 1] = { kind = "spacer", rule = false, height = 20 }
         return rows
     end }
 end
 
-local function collection_names()
-    local names, seen = {}, {}
-    pcall(function() for name in pairs(require("readcollection").coll or {}) do seen[name] = true end end)
-    for name in pairs(exclusions():get("collection")) do seen[name] = true end
-    for name in pairs(seen) do names[#names + 1] = name end
-    table.sort(names, function(a, b) return a:lower() < b:lower() end)
-    return names
-end
 
 local function collections_screen()
     return { heading = _("Collections"), build = function(state)
-        local ex = exclusions()
-        local chosen = G_reader_settings:readSetting(COLLECTION)
-        local rows = { { kind = "lead", text = _("What each collection does"), sub = _("\u{201C}Suggest from\u{201D} adds a row of that collection's first books."), height = 66 } }
+        local chosen = Collections.chosen(G_reader_settings)
+        local rows = {}
         local names = collection_names()
         if #names == 0 then
             rows[#rows + 1] = { kind = "message", lines = { { _("You have no collections yet."), 15, true }, { _("Make one from KOReader's file browser."), 13, false, GREY } } }
+        else
+            rows[#rows + 1] = { kind = "note", text = _("The first books of the collections you switch on are in From your collections.") }
         end
         for _i, name in ipairs(names) do
             local count = 0
             pcall(function() for _j in ipairs(require("readcollection"):getOrderedCollection(name) or {}) do count = count + 1 end end)
-            local current = ex:has("collection", name) and 3 or (chosen == name and 2 or 1)
-            rows[#rows + 1] = { kind = "segment", text = name, sub = plural(count, _("%1 book"), _("%1 books")), chosen = current,
-                on_tap = function(x, w)
-                    local widths = { s(66), s(100), s(52) }
-                    local start = w - s(22) - (widths[1] + widths[2] + widths[3])
-                    local at = x - start
-                    local pick = at < 0 and nil or at < widths[1] and 1 or at < widths[1] + widths[2] and 2 or at < widths[1] + widths[2] + widths[3] and 3 or nil
-                    if not pick or pick == current then return end
-                    if pick == 3 then ex:add("collection", name) else ex:remove("collection", name) end
-                    if pick == 2 then G_reader_settings:saveSetting(COLLECTION, name) elseif chosen == name then G_reader_settings:delSetting(COLLECTION) end
+            local on = chosen[name] == true
+            rows[#rows + 1] = { kind = "toggle", text = name, sub = plural(count, _("%1 book"), _("%1 books")), on = on,
+                on_tap = function()
+                    Collections.set(G_reader_settings, name, not on)
+                    if not on then exclusions():remove("group", "collection") end -- choosing a collection turns the row on
                     state.menu:rebuild()
                 end }
         end
@@ -1113,12 +1095,11 @@ local function overview_screen()
         local rows = {}
         local total = ex:total()
         local hidden_rows = ex:count("group")
-        local chosen = G_reader_settings:readSetting(COLLECTION)
         if total == 0 then
             rows[#rows + 1] = { kind = "message", height = 230, lines = {
                 { _("Nothing is hidden"), 22, true }, { _("Everything in your library can be suggested."), 14, false, GREY },
-                { "", 8 }, { _("To stop suggesting something, press and hold"), 13 }, { _("a book in the list, then choose what to hide:"), 13 },
-                { _("the book, its author, its series or its row,"), 13, true }, { _("or snooze it for 30 days."), 13 } } }
+                { "", 8 }, { _("To stop suggesting something, tap a book"), 13 }, { _("in the list, then choose Stop suggesting:"), 13 },
+                { _("the book, its author or its series,"), 13, true }, { _("or choose Snooze to see it again in 30 days."), 13 } } }
         else
             rows[#rows + 1] = { kind = "lead", text = _("Hidden from your suggestions"), sub = _("Tap a row to see and change what is in it.") }
             local books = ex:keys("book")
@@ -1144,15 +1125,14 @@ local function overview_screen()
         end
         local hidden_names = {}
         for _i, row in ipairs(Prefs.ROWS) do if ex:has("group", row[1]) then hidden_names[#hidden_names + 1] = row[2] end end
-        rows[#rows + 1] = { kind = "summary", text = _("Rows of the list"), count = hidden_rows > 0 and T(_("%1 of %2 hidden"), hidden_rows, #Prefs.ROWS) or _("All shown"),
-            sub = #hidden_names > 0 and table.concat(hidden_names, ", ") or nil, on_tap = open(rows_screen()) }
-        local skipped = ex:count("collection")
-        rows[#rows + 1] = { kind = "summary", text = _("Collections"), count = skipped > 0 and T(_("%1 skipped"), skipped) or "",
-            sub = skipped > 0 and names("collection") or nil, on_tap = open(collections_screen()) }
-        rows[#rows + 1] = { kind = "plain", text = _("Suggest from"), value = chosen or _("None"), on_tap = open(collections_screen()) }
+        rows[#rows + 1] = { kind = "summary", text = _("Sections"), count = hidden_rows > 0 and T(_("%1 of %2 shown"), #Prefs.ROWS - hidden_rows, #Prefs.ROWS) or _("All shown"),
+            sub = #hidden_names > 0 and T(_("Off: %1"), table.concat(hidden_names, ", ")) or nil, on_tap = open(rows_screen()) }
+        local shown = Collections.names(G_reader_settings)
+        rows[#rows + 1] = { kind = "summary", text = _("Collections"), count = #shown > 0 and T(_("%1 shown"), #shown) or _("None shown"),
+            sub = #shown > 0 and table.concat(shown, ", ") or nil, on_tap = open(collections_screen()) }
         local lists = Wanted.lists(G_reader_settings)
         rows[#rows + 1] = { kind = "plain", text = _("Want to read"), value = #lists > 0 and plural(#lists, _("%1 list"), _("%1 lists")) or _("None"), on_tap = open(wanted_screen()) }
-        if total > 0 then rows[#rows + 1] = { kind = "hint", text = _("Press and hold any book in the list to hide it") } end
+        if total > 0 then rows[#rows + 1] = { kind = "hint", text = _("Tap a book in the list to snooze it or stop suggesting it") } end
         return rows
     end }
 end

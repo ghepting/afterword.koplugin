@@ -27,10 +27,9 @@ local Afterword = WidgetContainer:extend {
 }
 
 local SETTING = "afterword_enabled"
-local COLLECTION = "afterword_collection" -- the name of a collection to suggest from, or unset
 local Exclusions = require("afterword/exclusions")
 
--- What the person told Afterword not to suggest (books, authors, series, whole rows, collections, snoozes), in KOReader's settings.
+-- What the person told Afterword not to suggest (books, authors, series, whole sections, snoozes), in KOReader's settings.
 local function exclusions() return Exclusions.new(G_reader_settings) end
 
 local SNOOZE_DAYS = 30
@@ -79,15 +78,6 @@ function Afterword:addToMainMenu(menu_items)
                 callback = function() G_reader_settings:saveSetting(SETTING, not enabled()) end,
             },
             {
-                text_func = function()
-                    local name = G_reader_settings:readSetting(COLLECTION)
-                    return name and T(_("Suggest from the collection: %1"), name) or _("Suggest from a collection\u{2026}")
-                end,
-                help_text = _("Pick next also offers the first books of a collection you choose here."),
-                keep_menu_open = true,
-                callback = function(touchmenu_instance) self:chooseCollection(touchmenu_instance) end,
-            },
-            {
                 text = _("What to read next"),
                 help_text = _("Pick something else to read, from a book you have open or from the file browser. It can also be started from a gesture."),
                 callback = function(touchmenu_instance)
@@ -100,7 +90,7 @@ function Afterword:addToMainMenu(menu_items)
                     local n = exclusions():total()
                     return n > 0 and T(_("Preferences (%1 saved)\u{2026}"), n) or _("Preferences\u{2026}")
                 end,
-                help_text = _("What you told Afterword not to suggest: books, authors, series, rows of the list and collections. Also reached by tapping the mark in the list's header."),
+                help_text = _("What you told Afterword not to suggest: books, authors, series, sections of the list and collections. Also reached by tapping the mark in the list's header."),
                 keep_menu_open = true,
                 callback = function(touchmenu_instance)
                     self:showPreferences(function() if touchmenu_instance then touchmenu_instance:updateItems() end end)
@@ -175,28 +165,6 @@ function Afterword:setRating(n)
     end)
 end
 
--- Asks which collection to suggest from (or none).
-function Afterword:chooseCollection(touchmenu_instance)
-    local ReadCollection = require("readcollection")
-    local buttons = {}
-    local dialog
-    local names = {}
-    for name in pairs(ReadCollection.coll or {}) do names[#names + 1] = name end
-    table.sort(names, function(a, b) return a:lower() < b:lower() end)
-    local function choose(name)
-        if name then G_reader_settings:saveSetting(COLLECTION, name) else G_reader_settings:delSetting(COLLECTION) end
-        UIManager:close(dialog)
-        if touchmenu_instance then touchmenu_instance:updateItems() end
-    end
-    buttons[#buttons + 1] = { { text = _("None"), callback = function() choose(nil) end } }
-    for _i, name in ipairs(names) do
-        buttons[#buttons + 1] = { { text = name, callback = function() choose(name) end } }
-    end
-    local ButtonDialog = require("ui/widget/buttondialog")
-    dialog = ButtonDialog:new { title = _("Suggest from which collection?"), buttons = buttons }
-    UIManager:show(dialog)
-end
-
 -- The books of a KOReader collection, in its order (none when it is gone).
 local function collection_paths(name)
     local paths = {}
@@ -208,7 +176,7 @@ end
 
 -- What to read next, in groups, for the book just finished.
 function Afterword:suggestions(file, without, just_finished, expand)
-    local library, history, collection = {}, {}, nil
+    local library, history, collections = {}, {}, {}
     local ok, err = pcall(function()
         local BIM = require("bookinfomanager")
         BIM:openDbConnection()
@@ -223,10 +191,9 @@ function Afterword:suggestions(file, without, just_finished, expand)
         end
     end)
     local ex = exclusions()
-    local name = G_reader_settings:readSetting(COLLECTION)
-    if name and not ex:has("collection", name) then
+    for _i, name in ipairs(require("afterword/collections").names(G_reader_settings)) do
         local paths = collection_paths(name)
-        if #paths > 0 then collection = { name = name, paths = paths } end
+        if #paths > 0 then collections[#collections + 1] = { name = name, paths = paths } end
     end
     local lfs = require("libs/libkoreader-lfs")
     -- The books you mean to read, from the lists you imported: those you own are tagged and boosted, the rest may get a row.
@@ -266,8 +233,8 @@ function Afterword:suggestions(file, without, just_finished, expand)
             end)
             return ok and when or nil
         end,
-        history = history, collection = collection,
-        hidden = ex:hidden_paths(os.time(), collection_paths), hidden_authors = ex:get("author"), hidden_series = ex:get("series"),
+        history = history, collections = collections,
+        hidden = ex:hidden_paths(os.time()), hidden_authors = ex:get("author"), hidden_series = ex:get("series"),
         hidden_groups = ex:get("group"), expand = expand,
     }
 end
@@ -389,7 +356,6 @@ function Afterword:showNothing(reshow)
     count("author", _("%1 author"), _("%1 authors"))
     count("series", _("%1 series"), _("%1 series"))
     count("group", _("%1 row"), _("%1 rows"))
-    count("collection", _("%1 collection"), _("%1 collections"))
     UIManager:show(Empty:new {
         heading = _("Everything is hidden"),
         text = _("You told Afterword not to suggest anything in your library."),
@@ -413,7 +379,7 @@ function Afterword:showAll(column, info, on_open, opts)
         return
     end
     local order = {
-        started = _("most recent first"), recently_added = _("newest first"), collection = _("in the order of the collection"),
+        started = _("most recent first"), recently_added = _("newest first"), collection = _("the first of each collection"),
         on_hold = _("the longest wait first"), more_by_author = _("series together, in order"),
     }
     Prefs.open(Prefs.screens.books {
@@ -448,7 +414,7 @@ function Afterword:showPicker(info, on_open, opts)
             local who = first_author or g.author_name
             return who and T(_("More by %1"), who) or _("More by this author")
         end,
-        collection = function(g) return T(_("From %1"), g.collection_name or "") end,
+        collection = function() return _("From your collections") end,
         picked_for_you = function() return _("Picked for you") end,
         something_different = function() return _("Something different") end,
         recently_added = function() return _("Recently added") end,

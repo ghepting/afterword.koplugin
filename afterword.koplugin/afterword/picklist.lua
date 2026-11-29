@@ -372,8 +372,12 @@ function PickRow:bookAt(ges)
     local x = ges.pos.x - self.dimen.x - d.pad
     if x < 0 then return nil end
     if entry.kind == "picks" then
-        local card = entry.cards[math.floor(x / (d.card_w + d.col_gap)) + 1]
-        return card and card.book, card
+        -- a pick's own area only: not the screen's heading above it, not the gap between two picks
+        local i = math.floor(x / (d.card_w + d.col_gap))
+        local card = entry.cards[i + 1]
+        local y = ges.pos.y - self.dimen.y - (entry.lead and d.lead_h or entry.at_top and 0 or d.section_gap)
+        if not card or y < 0 or y >= d.head_h + d.pick_h or x - i * (d.card_w + d.col_gap) >= d.card_w then return nil end
+        return card.book, card
     end
     local column
     for i, box in ipairs(column_boxes(entry, d)) do

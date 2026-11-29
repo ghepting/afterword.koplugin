@@ -83,13 +83,18 @@ T.test("started: books you opened and not finished, most recent first", function
     T.eq(paths(find(Suggest.groups(ctx()), "started")), "/mid")
 end)
 T.test("a chosen collection comes in its own order, without finished books", function()
-    local g = find(Suggest.groups(ctx({ collection = { name = "To read", paths = { "/done", "/new1", "/mid", "/new3" } } })), "collection")
+    local g = find(Suggest.groups(ctx({ collections = { { name = "To read", paths = { "/done", "/new1", "/mid", "/new3" } } } })), "collection")
     T.eq(paths(g), "/new1 /new3") -- /mid is half read: it is shown under started instead
-    T.eq(g.collection_name, "To read")
+    T.eq(g.collection_names[1], "To read")
+end)
+T.test("several collections take turns: the first of each, then the second of each", function()
+    local g = find(Suggest.groups(ctx({ collections = { { name = "A", paths = { "/new1", "/new3" } }, { name = "B", paths = { "/new2" } } } })), "collection")
+    T.eq(paths(g), "/new1 /new2 /new3")
+    T.eq(#g.collection_names, 2)
 end)
 T.test("groups are shown in order: the series, what you were reading, the author, your collection, then recent", function()
     local order = {}
-    for _, g in ipairs(Suggest.groups(ctx({ collection = { name = "C", paths = { "/new1" } }, per_group = 1 }))) do order[#order + 1] = g.id end
+    for _, g in ipairs(Suggest.groups(ctx({ collections = { { name = "C", paths = { "/new1" } } }, per_group = 1 }))) do order[#order + 1] = g.id end
     T.eq(table.concat(order, ","), "series,started,author,collection,recent")
 end)
 T.test("a group with nothing to offer is left out", function()
@@ -308,7 +313,7 @@ T.test("the other groups explain themselves in the detail sheet only", function(
     T.eq(long, "The next book in Strike.")
     short, long = Suggest.explain("started", { percent = 38 }, {})
     T.eq(long, "You are 38% through it.")
-    short, long = Suggest.explain("collection", {}, { collection_name = "To Be Read" })
+    short, long = Suggest.explain("collection", {}, { collection_names = { "To Be Read" } })
     T.eq(long, "From your collection To Be Read.")
     T.eq(select(2, Suggest.explain("started", { percent = 0 }, {})), nil)
     T.eq(select(2, Suggest.explain("more_by_author", {}, {})), nil)

@@ -19,7 +19,7 @@ When you reach the end of a book, Afterword shows one screen over the last page:
   <img src="assets/pick-next.png" width="400" alt="The list of what to read next in portrait: two picks side by side with a cover each and a line on why, then Keep reading, your collection and Recently added as columns of small-cover rows">
 </p>
 
-It is one screen, in portrait or landscape, laid out to fill the page: the picks keep their size, and each row of lists shows as many books as there is room for (one at least, more when the screen is tall). A last row of lists with fewer than three columns is spread across the width instead of leaving a blank.
+It is one screen, in portrait or landscape, laid out to fill the page: the picks keep their size, and each section of lists shows as many books as there is room for (one at least, more when the screen is tall). A last row of lists with fewer than three columns is spread across the width instead of leaving a blank.
 
 <p align="center">
   <img src="assets/pick-next-landscape.png" width="640" alt="The same list on a Kobo held sideways">
@@ -35,11 +35,11 @@ It is one screen, in portrait or landscape, laid out to fill the page: the picks
 - **Pick next…:** a list of what to read, in groups, never a book you have finished, and each book only once. The groups, in the order shown:
   1. **Next in the series**, **Picked for you** and **Something different** are single picks. The first two that apply sit side by side at the top, each with a cover, its title, author and series, a line saying why it was picked, and a **Start reading** button.
   2. **Keep reading:** books you started and did not finish, with how far through each you are. It includes any half-read book in your library, not only recent ones.
-  3. **More by** the author, **From** a collection you choose (see below), and **Recently added** are lists too.
+  3. **More by** the author, **From your collections** (the collections you switch on in Preferences), and **Recently added** are lists too.
 
   The lists are columns of small-cover rows, three across, each with its title, author and a quiet grey line: which book of its series it is ("Book 3"), and how far through it you are. A small bookmark marks a book that is on one of your want-to-read lists. A book with no cover in KOReader's cache gets a plain grey card with its title.
 
-  **A badge on a row's heading** (such as "187 ›") gives how many books it has in all, and tapping the heading opens every one of them in pages, with the count and order under the title (newest first, most recent first, and so on) kept at the top of each page, and when it was added on Recently added. A row that already shows all its books has no badge. **Tap a Start reading button to open the book at once; tap anything else on a book for its sheet** (see Hiding things), whose own **Start reading** button opens it.
+  **A badge on a section's heading** (such as "187 ›") gives how many books it has in all, and tapping the heading opens every one of them in pages, with the count and order under the title (newest first, most recent first, and so on) kept at the top of each page, and when it was added on Recently added. A section that already shows all its books has no badge. **Tap a Start reading button to open the book at once; tap anything else on a book for its sheet** (see Hiding things), whose own **Start reading** button opens it.
 
   <p align="center">
     <img src="assets/view-all.png" width="400" alt="Recently added in full: the count and order under the title, then each book with its cover, author, a bookmark where it is on a list, and when it was added, in pages">
@@ -47,7 +47,7 @@ It is one screen, in portrait or landscape, laid out to fill the page: the picks
 
   Picked for you is one unread book that fits your taste, with the books you liked behind it; Something different is for when you want the opposite of the book you are on (or, from the file browser, the one you read last): one unread book that shares none of its tags and none you have rated down, and fits the tags you do like.
 
-**Nothing is suggested out of order in a series.** A book in a series is only offered as something new when every lower-numbered book of that series you own is finished, so book 3 never appears while book 2 is unread, half read or on hold (a gap in what you own is skipped). It applies to every group, your collection included, except "Keep reading", which is about books you already started. A series book with no number cannot be placed, so it is not offered.
+**Nothing is suggested out of order in a series.** A book in a series is only offered as something new when every lower-numbered book of that series you own is finished, so book 3 never appears while book 2 is unread, half read or on hold (a gap in what you own is skipped). It applies to every group, your collections included, except "Keep reading", which is about books you already started. A series book with no number cannot be placed, so it is not offered.
 
 **A badge says when a book skips ahead.** If you own book 5 but not book 4, the book's card carries a small black badge: "Book 4 missing", or "3 books missing" when several before it are not in your library. It shows on the picks and, shorter ("2 missing"), beside "Book 8" in the lists, so you know before you choose. On the lists it is a quieter, outlined pill, and a book you are reading shows its percentage at the end of its progress bar.
 
@@ -74,7 +74,7 @@ Not everything in your library is something you want suggested. **Tap a book** (
 Everything you have hidden is in **Preferences**, from Tools › Afterword or by tapping the mark in the header: a row per kind with a count, each opening its own screen. Select any number and bring them back from the bar that floats at the bottom, which asks first. If everything in your library ends up hidden, the list says so and has an **Open Preferences** button, so there is always a way back.
 
 <p align="center">
-  <img src="assets/prefs-overview.png" width="400" alt="Preferences: hidden books as a strip of covers, then snoozed books, authors, series, rows of the list and collections, each with a count">
+  <img src="assets/prefs-overview.png" width="400" alt="Preferences: hidden books as a strip of covers, then snoozed books, authors, series, sections of the list and collections, each with a count">
   <img src="assets/prefs-select.png" width="400" alt="Hidden authors, two selected, with a bar at the bottom reading 2 selected, Cancel and Bring back">
 </p>
 
@@ -100,8 +100,8 @@ Afterword can favour the books on your want-to-read shelf. **Preferences › Wan
 
 - **Show at the end of a book.** On by default. Off, KOReader's own end-of-book popup is used as before.
 - **What to read next.** The same list, whenever you want it, from a book you have open or from the file browser: for when you started a book and are not into it. From a book you have open it leaves out the next-in-series and more-by groups, which are about the book you are leaving; from the file browser they follow on from the book you read last. It does not touch the open book: it stays "reading" and turns up under "Keep reading". It is also in KOReader's action list (**Afterword: what to read next**), so a gesture, profile or hotkey can start it.
-- **Suggest from a collection….** Pick any KOReader collection, and Pick next also offers its first books, in its own order. A Bookshelf shelf is a collection, so it works with one. Choose **None** to turn it off.
-- **Preferences.** One screen for everything you told Afterword not to suggest, from Tools › Afterword or from the menu behind the mark in the list's header (the same menu has Check for updates and Close). It has a row per kind with a count: hidden books (with their covers), snoozed books, authors, series, rows of the list and collections. A kind opens its own screen: select any number with the checkboxes (or Select all) and bring them back from the bar that floats at the bottom, which asks before it does. Authors and series have **+ Hide an author…** to pick from your whole library without finding one of their books first. Rows have a switch each, and each collection is Normal, Suggest from or Skip. **Want to read** (see above) is here too, for importing and browsing the lists you keep elsewhere. It is built to hold a long list: a filter box appears when there are many, and a screen pages only when it overflows.
+- **From your collections.** In Preferences › Collections, switch on any of your KOReader collections and Pick next shows their first books in one row, taking a book from each in turn, each in its collection's own order. A Bookshelf shelf is a collection, so it works with one. Switch them all off and the row goes away; the section also has its own switch in Sections.
+- **Preferences.** One screen for everything you told Afterword not to suggest, from Tools › Afterword or from the menu behind the mark in the list's header (the same menu has Check for updates and Close). It has a row per kind with a count: hidden books (with their covers), snoozed books, authors, series, sections of the list and the collections you show. A kind opens its own screen: select any number with the checkboxes (or Select all) and bring them back from the bar that floats at the bottom, which asks before it does. Authors and series have **+ Hide an author…** to pick from your whole library without finding one of their books first. Sections have a switch each; each collection has a switch to show its books in From your collections. **Want to read** (see above) is here too, for importing and browsing the lists you keep elsewhere. It is built to hold a long list: a filter box appears when there are many, and a screen pages only when it overflows.
 - **Check for updates.** Asks GitHub whether a newer Afterword has been released, only when you tap it. If there is one it shows the release notes and offers to download it, check it against GitHub's checksum, install it and restart KOReader. If anything goes wrong nothing is changed, and the old version is kept as `afterword.koplugin.old`. A copy that is a link to a source checkout is not updated from here.
 
 ## Install
