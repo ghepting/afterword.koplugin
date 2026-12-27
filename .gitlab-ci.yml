@@ -3,7 +3,8 @@
 #
 # GitLab mirrors GitHub, tags too, so nothing runs here unless DEPLOY_FORGE (a
 # CI variable, set by ninja-fleet's `just deploy-forge`; unset means github)
-# names gitlab, a commit carries the drill marker, or a run is started by hand.
+# names gitlab, a commit carries the drill marker, a run is started by hand, or
+# the weekly trial runs.
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME !~ /^dependabot\// && ($DEPLOY_FORGE == "gitlab" || $CI_COMMIT_MESSAGE =~ /\[block-github\]/)
@@ -14,6 +15,8 @@ workflow:
     # A version tag pushed to GitLab while it is the active forge.
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/ && $DEPLOY_FORGE == "gitlab"
     - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
+    # ninja-fleet's weekly trial (terraform/gitlab.tf): proves GitLab still passes.
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # The drill marker cuts this VM off from GitHub, to prove nothing here needs it.
 .block-github: &block-github
