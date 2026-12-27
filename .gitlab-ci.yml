@@ -1,0 +1,67 @@
+# GitLab's copy of .github/workflows/ci.yml, plus a by-hand release, for when
+# GitHub is down ("With GitHub down" in README.md).
+#
+# GitLab mirrors GitHub, tags too, so nothing runs here unless DEPLOY_FORGE (a
+# CI variable, set by ninja-fleet's `just deploy-forge`; unset means github)
+# names gitlab, a commit carries the drill marker, or a run is started by hand.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME !~ /^dependabot\// && ($DEPLOY_FORGE == "gitlab" || $CI_COMMIT_MESSAGE =~ /\[block-github\]/)
+    # A branch with a merge request runs that pipeline instead.
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH !~ /^dependabot\// && ($DEPLOY_FORGE == "gitlab" || $CI_COMMIT_MESSAGE =~ /\[block-github\]/)
+    # A version tag pushed to GitLab while it is the active forge.
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/ && $DEPLOY_FORGE == "gitlab"
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
+
+# The drill marker cuts this VM off from GitHub, to prove nothing here needs it.
+.block-github: &block-github
+  - |
+    if [[ "$CI_COMMIT_MESSAGE" == *"[block-github]"* ]]; then
+      printf '0.0.0.0 %s\n' github.com api.github.com raw.githubusercontent.com objects.githubusercontent.com | sudo tee -a /etc/hosts
+      if curl -fsS -m 10 -o /dev/null https://github.com; then echo "github.com still answers" >&2; exit 1; fi
+    fi
+
+check:
+  tags: [ninja-small]
+  timeout: 15 minutes
+  interruptible: true
+  before_script:
+    - *block-github
+    - sudo apt-get update && sudo apt-get install -y luajit
+  script:
+    # pr-title.yml: merge requests are squash-merged, so the title becomes the commit and the release note.
+    - |
+      if [ -n "${CI_MERGE_REQUEST_TITLE:-}" ] && ! grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .' <<<"$CI_MERGE_REQUEST_TITLE"; then
+        echo "The title must be a conventional commit: feat:, fix:, docs:, chore:, ... (feat!: for a breaking change)." >&2
+        false
+      fi
+    # -b compiles without running, so KOReader's FFI declarations aren't needed.
+    - |
+      fail=0
+      while IFS= read -r -d '' f; do
+        luajit -b "$f" /dev/null || { echo "syntax FAIL: $f"; fail=1; }
+      done < <(find . -name '*.lua' -not -path './.git/*' -not -path './.emulator/*' -print0)
+      [ "$fail" = 0 ] # not exit: GitLab runs every line as one script
+    - tests/run.sh
+    # The files shared with ShelfSpace, read from GitLab's copy of it with this job's token.
+    - git clone -q "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/ghepting/shelfspace.koplugin.git" /tmp/shelfspace
+    - SHELFSPACE_DIR=/tmp/shelfspace tools/sync-shared.sh --check
+
+# Started by hand, on a version tag only: Kobos read GitHub's releases, so this
+# zip is for installing by hand.
+release:
+  stage: deploy
+  needs: [check]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/ && $DEPLOY_FORGE == "gitlab"
+      when: manual
+  tags: [ninja-small]
+  timeout: 15 minutes
+  resource_group: release
+  before_script:
+    - *block-github
+    - sudo apt-get update && sudo apt-get install -y zip jq
+  script:
+    - tools/gitlab-release.sh
